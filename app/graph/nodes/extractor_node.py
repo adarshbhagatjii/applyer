@@ -1,0 +1,80 @@
+"""
+Extractor Node - Extract job information from text or image.
+"""
+
+from app.agents.extractor import extractor_agent
+from app.graph.state import ApplicationState
+from app.utils.logging import graph_logger
+
+
+async def extractor_node(state: ApplicationState) -> ApplicationState:
+    """
+    Extract job information using the Extractor Agent.
+    
+    Uses text or vision LLM based on input type.
+    
+    Args:
+        state: Current application state.
+        
+    Returns:
+        Updated state with extracted job info.
+    """
+    graph_logger.info("Extracting job information", input_type=state.get("input_type"))
+    
+    state["current_stage"] = "extracting"
+    
+    try:
+        # Extract based on input type
+        if state["input_type"] == "text":
+            result = await extractor_agent.extract_from_text(state["raw_text"])
+        else:
+            result = await extractor_agent.extract_from_image(
+                state["image_bytes"],
+                state.get("image_format", "png")
+            )
+        
+        # Check result
+        if result.success and result.job_info:
+            state["extracted_job"] = result.job_info
+            state["extraction_warnings"] = result.warnings
+            
+            graph_logger.info(
+                "Extraction successful",
+                company=result.job_info.company,
+                title=result.job_info.job_title,
+                confidence=result.job_info.confidence_score
+            )
+            
+            # Proceed to validation
+            state["next_stage"] = "validating"
+        
+        else:
+            # Extraction failed
+            error_msg = "Job information extraction failed"
+            
+            if result.errors:
+                error_msg += f": {'; '.join(result.errors)}"
+            
+            state["errors"].append(error_msg)
+            
+            # If we have fallback data, still try to proceed
+            if result.fallback and result.fallback.extracted_emails:
+                state["warnings"].append(
+                    f"Using fallback extraction with {len(result.fallback.extracted_emails)} emails"
+                )
+                # Could create minimal JobInfo here, but safer to stop
+            
+            state["should_stop"] = True
+            state["stop_reason"] = "extraction_failed"
+            state["current_stage"] = "failed"
+            
+            graph_logger.error("Extraction failed", errors=result.errors)
+    
+    except Exception as e:
+        graph_logger.error(f"Extractor node failed: {e}", exc_info=True)
+        state["errors"].append(f"Extraction error: {str(e)}")
+        state["should_stop"] = True
+        state["stop_reason"] = "extraction_error"
+        state["current_stage"] = "failed"
+    
+    return state

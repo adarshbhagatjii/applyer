@@ -1,0 +1,262 @@
+"""
+SQLAlchemy database models.
+
+Stores application history, user profiles, and email tracking.
+"""
+
+from datetime import datetime
+from typing import Optional
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    Integer,
+    String,
+    Text,
+    JSON,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    """Base class for all models."""
+    pass
+
+
+class UserProfileModel(Base):
+    """
+    User profile storage.
+    
+    Stores the parsed resume and profile information.
+    """
+    
+    __tablename__ = "user_profiles"
+    
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    
+    # Basic Info
+    full_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    phone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    location: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    
+    # Profile Data (JSON-serialized from Pydantic)
+    profile_data: Mapped[dict] = mapped_column(JSON, nullable=False)
+    
+    # Resume File
+    resume_file_path: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    resume_filename: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    
+    # Metadata
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
+        nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+        nullable=False
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    
+    def __repr__(self) -> str:
+        return f"<UserProfile(id={self.id}, name='{self.full_name}', email='{self.email}')>"
+
+
+class ApplicationModel(Base):
+    """
+    Job application record.
+    
+    Stores complete application history including job info, emails, and results.
+    """
+    
+    __tablename__ = "applications"
+    
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    
+    # LangGraph Thread
+    thread_id: Mapped[str] = mapped_column(
+        String(255),
+        unique=True,
+        nullable=False,
+        index=True
+    )
+    
+    # User Reference
+    user_email: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        index=True
+    )
+    
+    # Job Information
+    company: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    job_title: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    hr_email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    job_location: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    job_code: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    
+    # Full job info (JSON-serialized JobInfo)
+    job_info_data: Mapped[dict] = mapped_column(JSON, nullable=False)
+    
+    # Email Content
+    email_subject: Mapped[str] = mapped_column(String(500), nullable=False)
+    email_body: Mapped[str] = mapped_column(Text, nullable=False)
+    cover_letter: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    
+    # Evaluation Results
+    overall_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    evaluation_data: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    iteration_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    
+    # Status Tracking
+    status: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        default="started",
+        index=True
+    )
+    # Status values: started, extracting, validating, generating, correcting,
+    # evaluating, awaiting_approval, approved, rejected, sending, sent, failed
+    
+    # Send Information
+    was_sent: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    send_result_data: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    is_dry_run: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    
+    # User Interaction
+    user_approved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    user_feedback: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    approval_action: Mapped[Optional[str]] = mapped_column(
+        String(20),
+        nullable=True
+    )  # approve, edit, reject
+    
+    # Error Tracking
+    errors: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    warnings: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    
+    # Timestamps
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
+        nullable=False,
+        index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+        nullable=False
+    )
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    
+    # Unique constraint: prevent duplicate applications to same job
+    __table_args__ = (
+        UniqueConstraint(
+            'user_email',
+            'company',
+            'job_title',
+            'hr_email',
+            name='uq_application_per_job'
+        ),
+    )
+    
+    def __repr__(self) -> str:
+        return (
+            f"<Application(id={self.id}, company='{self.company}', "
+            f"job='{self.job_title}', status='{self.status}')>"
+        )
+
+
+class EmailLogModel(Base):
+    """
+    Email send log.
+    
+    Tracks all email sending attempts for auditing and rate limiting.
+    """
+    
+    __tablename__ = "email_logs"
+    
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    
+    # Reference
+    application_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        nullable=True,
+        index=True
+    )
+    thread_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    
+    # Email Details
+    from_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    to_email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    subject: Mapped[str] = mapped_column(String(500), nullable=False)
+    
+    # Send Result
+    success: Mapped[bool] = mapped_column(Boolean, nullable=False, index=True)
+    message_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    
+    # Metadata
+    is_dry_run: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    send_method: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False
+    )  # smtp, gmail_api
+    
+    # Timestamps
+    attempted_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
+        nullable=False,
+        index=True
+    )
+    
+    def __repr__(self) -> str:
+        return (
+            f"<EmailLog(id={self.id}, to='{self.to_email}', "
+            f"success={self.success}, dry_run={self.is_dry_run})>"
+        )
+
+
+class RateLimitModel(Base):
+    """
+    Rate limiting tracker.
+    
+    Tracks email sending to enforce daily limits.
+    """
+    
+    __tablename__ = "rate_limits"
+    
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    
+    user_email: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        index=True
+    )
+    date: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False,
+        index=True
+    )  # Date only (truncated to day)
+    
+    email_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    
+    # Unique constraint: one record per user per day
+    __table_args__ = (
+        UniqueConstraint('user_email', 'date', name='uq_rate_limit_per_day'),
+    )
+    
+    def __repr__(self) -> str:
+        return (
+            f"<RateLimit(user='{self.user_email}', date='{self.date.date()}', "
+            f"count={self.email_count})>"
+        )

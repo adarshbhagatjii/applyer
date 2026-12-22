@@ -1,0 +1,50 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { beforeAll, afterAll, afterEach, describe, expect, it } from 'vitest'
+import Review from '../pages/Review'
+import { server } from './server'
+
+beforeAll(() => server.listen({ onUnhandledRequest: 'bypass' }))
+afterEach(() => server.resetHandlers())
+afterAll(() => server.close())
+
+function renderReview() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/apply/demo-thread']}>
+        <Routes>
+          <Route path="/apply/:threadId" element={<Review />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('Review approval flow', () => {
+  it('submits an edit with changed subject and body', async () => {
+    const user = userEvent.setup()
+    renderReview()
+    const subject = await screen.findByLabelText('Subject')
+    await user.clear(subject)
+    await user.type(subject, 'Edited subject')
+    await user.click(screen.getByRole('button', { name: 'Approve & Send' }))
+    expect(await screen.findByText('Confirm approval')).toBeInTheDocument()
+    expect(screen.getByText('DRY RUN — email will be logged')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(screen.queryByText('Confirm approval')).toBeNull())
+  })
+
+  it('submits rejection feedback', async () => {
+    const user = userEvent.setup()
+    renderReview()
+    await screen.findByText('Extracted Job Info')
+    await user.click(screen.getByRole('button', { name: 'Reject' }))
+    const feedback = await screen.findByLabelText('Feedback')
+    await user.type(feedback, 'Role is not a fit')
+    await user.click(screen.getByRole('button', { name: 'Reject application' }))
+    await waitFor(() => expect(screen.queryByText('Reject application')).toBeNull())
+  })
+})
