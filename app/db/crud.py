@@ -29,6 +29,7 @@ async def create_or_update_profile(
     profile: UserProfile,
     resume_path: Optional[str] = None,
     resume_filename: Optional[str] = None,
+    user_id: Optional[int] = None,
 ) -> UserProfileModel:
     """
     Create or update user profile.
@@ -42,14 +43,17 @@ async def create_or_update_profile(
     Returns:
         Created or updated profile model.
     """
-    # The application supports one active profile. Deactivate every existing
-    # profile first, then activate exactly the profile being saved.
+    # Deactivate only profiles belonging to this user.
     all_profiles = (await db.execute(select(UserProfileModel))).scalars().all()
     for profile_row in all_profiles:
-        profile_row.is_active = False
+        if user_id is None or getattr(profile_row, "user_id", None) == user_id:
+            profile_row.is_active = False
 
     # Check if profile exists
-    stmt = select(UserProfileModel).where(UserProfileModel.email == profile.email)
+    stmt = select(UserProfileModel).where(
+        UserProfileModel.email == profile.email,
+        *([UserProfileModel.user_id == user_id] if user_id is not None else []),
+    )
     result = await db.execute(stmt)
     existing = result.scalar_one_or_none()
     
@@ -63,6 +67,8 @@ async def create_or_update_profile(
         existing.profile_data = profile_data
         existing.updated_at = datetime.utcnow()
         existing.is_active = True
+        if user_id is not None:
+            existing.user_id = user_id
         
         if resume_path:
             existing.resume_file_path = resume_path
@@ -82,6 +88,7 @@ async def create_or_update_profile(
             resume_file_path=resume_path,
             resume_filename=resume_filename,
             is_active=True,
+            user_id=user_id,
         )
         db.add(new_profile)
         return new_profile
@@ -109,7 +116,10 @@ async def get_profile_by_email(
     return result.scalar_one_or_none()
 
 
-async def get_active_profile(db: AsyncSession) -> Optional[UserProfileModel]:
+async def get_active_profile(
+    db: AsyncSession,
+    user_id: Optional[int] = None,
+) -> Optional[UserProfileModel]:
     """
     Get the active user profile (assumes single user system).
     
@@ -119,9 +129,10 @@ async def get_active_profile(db: AsyncSession) -> Optional[UserProfileModel]:
     Returns:
         Active profile or None.
     """
-    stmt = select(UserProfileModel).where(
-        UserProfileModel.is_active == True
-    ).order_by(UserProfileModel.updated_at.desc())
+    stmt = select(UserProfileModel).where(UserProfileModel.is_active == True)
+    if user_id is not None:
+        stmt = stmt.where(UserProfileModel.user_id == user_id)
+    stmt = stmt.order_by(UserProfileModel.updated_at.desc())
     result = await db.execute(stmt)
     return result.scalars().first()
 
@@ -133,6 +144,7 @@ async def create_application(
     thread_id: str,
     user_email: str,
     job_info: JobInfo,
+    user_id: Optional[int] = None,
 ) -> ApplicationModel:
     """
     Create a new application record.
@@ -149,6 +161,7 @@ async def create_application(
     app = ApplicationModel(
         thread_id=thread_id,
         user_email=user_email,
+        user_id=user_id,
         company=job_info.company,
         job_title=job_info.job_title,
         hr_email=job_info.get_primary_email() or "",

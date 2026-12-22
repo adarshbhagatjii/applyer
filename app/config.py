@@ -33,6 +33,14 @@ class Settings(BaseSettings):
         default="openai",
         description="LLM provider to use"
     )
+    free_llm: bool = Field(
+        default=False,
+        description="Use the low-usage two-call application workflow",
+    )
+    rapid_ocr_enabled: bool = Field(
+        default=False,
+        description="Use local RapidOCR to read text from uploaded job screenshots",
+    )
 
     # OpenAI
     openai_api_key: Optional[str] = Field(default=None, description="OpenAI API key")
@@ -100,6 +108,15 @@ class Settings(BaseSettings):
         ge=0.0,
         le=2.0,
         description="Groq temperature"
+    )
+    jwt_secret: str = Field(
+        default="change-this-development-secret",
+        description="JWT signing secret",
+    )
+    jwt_access_token_minutes: int = Field(
+        default=60 * 24,
+        ge=5,
+        description="Bearer token lifetime in minutes",
     )
     groq_rpm: int = Field(default=10, ge=1, description="Groq requests per minute")
     groq_tpm: int = Field(default=8000, ge=1, description="Groq tokens per minute")

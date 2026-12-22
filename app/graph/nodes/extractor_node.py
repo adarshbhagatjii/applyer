@@ -3,7 +3,10 @@ Extractor Node - Extract job information from text or image.
 """
 
 from app.agents.extractor import extractor_agent
+from app.config import settings
 from app.graph.state import ApplicationState
+from app.schemas.job_info import ExtractionResult, JobInfo
+from app.utils.free_mode_cache import free_mode_cache
 from app.utils.logging import graph_logger
 
 
@@ -24,8 +27,18 @@ async def extractor_node(state: ApplicationState) -> ApplicationState:
     state["current_stage"] = "extracting"
     
     try:
-        # Extract based on input type
-        if state["input_type"] == "text":
+        cached_job = None
+        cache_key = state.get("free_cache_key")
+        if settings.free_llm and cache_key:
+            cached_job = await free_mode_cache.get_step(cache_key, "extracted_job")
+
+        if cached_job is not None:
+            result = ExtractionResult(
+                success=True,
+                job_info=JobInfo.model_validate(cached_job),
+            )
+            graph_logger.info("Reusing persisted free-mode extraction")
+        elif state["input_type"] == "text":
             result = await extractor_agent.extract_from_text(state["raw_text"])
         else:
             result = await extractor_agent.extract_from_image(
@@ -37,6 +50,12 @@ async def extractor_node(state: ApplicationState) -> ApplicationState:
         if result.success and result.job_info:
             state["extracted_job"] = result.job_info
             state["extraction_warnings"] = result.warnings
+            if settings.free_llm and cache_key:
+                await free_mode_cache.save_step(
+                    cache_key,
+                    "extracted_job",
+                    result.job_info.model_dump(mode="json"),
+                )
             
             graph_logger.info(
                 "Extraction successful",

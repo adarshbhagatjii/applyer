@@ -81,6 +81,10 @@ class ApplicationStartResponse(BaseModel):
         default_factory=list,
         description="Warnings or non-critical issues"
     )
+    needs_manual_review: bool = Field(
+        default=False,
+        description="Whether the draft must be manually reviewed before use",
+    )
     message: str = Field(default="", description="Status message")
 
 
@@ -90,7 +94,7 @@ class ApplicationStatusResponse(BaseModel):
     thread_id: str = Field(..., description="Thread ID")
     status: str = Field(
         ...,
-        description="Workflow status: 'extracting', 'validating', 'generating', 'correcting', 'evaluating', 'awaiting_approval', 'sending', 'completed', 'failed'"
+        description="Workflow status, including 'not_recommended' and 'awaiting_approval'",
     )
     
     # Data at current stage
@@ -118,6 +122,10 @@ class ApplicationStatusResponse(BaseModel):
         default=False,
         description="Whether draft is ready for approval"
     )
+    needs_manual_review: bool = Field(
+        default=False,
+        description="Whether this draft must be manually reviewed before use",
+    )
     
     # Results
     send_result: Optional[EmailSendResult] = Field(
@@ -126,6 +134,7 @@ class ApplicationStatusResponse(BaseModel):
     )
     
     errors: list[str] = Field(default_factory=list, description="Errors encountered")
+    warnings: list[str] = Field(default_factory=list, description="Workflow warnings")
     
     created_at: Optional[datetime] = Field(
         default=None,

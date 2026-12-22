@@ -2,20 +2,32 @@
 
 import json
 import re
-import time
+import asyncio
 from typing import Any, Mapping, Sequence
 
 from langchain_core.messages import BaseMessage
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel
 
+from app.config import settings
 from app.utils.llm_factory import get_llm
 from app.utils.llm_limiter import estimate_tokens, groq_limiter, parse_reset_seconds
 from app.utils.logging import agent_logger
+from app.utils.llm_usage import record_llm_attempt, record_llm_tokens, record_rate_limit
 
 
 class LLMAgentError(RuntimeError):
     pass
+
+
+class LLMRateLimitError(LLMAgentError):
+    def __init__(self, scope: str, retry_after_seconds: float) -> None:
+        self.scope = scope
+        self.retry_after_seconds = retry_after_seconds
+        duration = max(1, round(retry_after_seconds))
+        super().__init__(
+            f"Groq {scope} limit reached; wait about {duration} seconds before retrying."
+        )
 
 
 def _inline_refs(schema: Mapping[str, Any], defs: Mapping[str, Any]) -> Any:
@@ -125,6 +137,63 @@ def _headers(error: Exception) -> Mapping[str, str] | None:
     return getattr(response, "headers", None)
 
 
+def _error_text(error: Exception) -> str:
+    parts = [str(error)]
+    body = getattr(error, "body", None)
+    if body is None:
+        response = getattr(error, "response", None)
+        if response is not None:
+            try:
+                body = response.json()
+            except Exception:
+                body = None
+    if body is not None:
+        parts.append(body if isinstance(body, str) else json.dumps(body, default=str))
+    return "\n".join(parts)
+
+
+def _rate_limit_scope(error: Exception) -> str:
+    text = _error_text(error)
+    if re.search(
+        r"\b(?:daily|per\s+day|tokens?\s+per\s+day|requests?\s+per\s+day|tpd|rpd)\b",
+        text,
+        flags=re.IGNORECASE,
+    ):
+        return "daily"
+    return "per-minute"
+
+
+def _rate_limit_wait(error: Exception, scope: str) -> float:
+    headers = _headers(error) or {}
+    normalized = {str(key).lower(): str(value) for key, value in headers.items()}
+    for key in (
+        "retry-after",
+        "x-ratelimit-reset-tokens",
+        "x-ratelimit-reset-requests",
+    ):
+        seconds = parse_reset_seconds(normalized.get(key))
+        if seconds > 0:
+            return seconds
+
+    match = re.search(
+        r"(?:retry|try again)(?:\s+after|\s+in)?\s+"
+        r"(\d+(?:\.\d+)?)\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)\b",
+        _error_text(error),
+        flags=re.IGNORECASE,
+    )
+    if match:
+        amount = float(match.group(1))
+        unit = match.group(2).lower()
+        if unit in {"ms", "millisecond", "milliseconds"}:
+            return amount / 1000
+        if unit in {"m", "min", "mins", "minute", "minutes"}:
+            return amount * 60
+        if unit in {"h", "hr", "hrs", "hour", "hours"}:
+            return amount * 3600
+        return amount
+    return 86400.0 if scope == "daily" else 60.0
+
+
 async def invoke_structured_prompt(
     prompt: ChatPromptTemplate,
     values: Mapping[str, Any],
@@ -133,6 +202,7 @@ async def invoke_structured_prompt(
     temperature: float,
     max_tokens: int,
     agent_name: str,
+    low_usage: bool = False,
 ) -> BaseModel:
     messages = prompt.format_messages(**values)
     return await invoke_structured_messages(
@@ -141,6 +211,7 @@ async def invoke_structured_prompt(
         temperature=temperature,
         max_tokens=max_tokens,
         agent_name=agent_name,
+        low_usage=low_usage,
     )
 
 
@@ -152,6 +223,7 @@ async def invoke_structured_messages(
     max_tokens: int,
     agent_name: str,
     model_type: str = "text",
+    low_usage: bool = False,
 ) -> BaseModel:
     text = "\n".join(str(message.content) for message in messages)
     estimated_input = estimate_tokens(text)
@@ -160,7 +232,12 @@ async def invoke_structured_messages(
     await groq_limiter.wait(estimated_input, estimated_output)
     started_at = groq_limiter.begin_call()
 
-    llm = get_llm(model_type=model_type, temperature=temperature, max_tokens=max_tokens)
+    llm = get_llm(
+        model_type=model_type,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        reasoning_effort="low" if low_usage else None,
+    )
     json_schema = strict_json_schema(schema)
     response_format = {
         "type": "json_schema",
@@ -173,6 +250,7 @@ async def invoke_structured_messages(
 
     for attempt in range(2):
         try:
+            record_llm_attempt()
             response = await llm.bind(response_format=response_format).ainvoke(list(messages))
             groq_limiter.update_from_headers(
                 getattr(response, "response_metadata", {}).get("headers")
@@ -183,6 +261,7 @@ async def invoke_structured_messages(
             output_tokens = int(usage.get("output_tokens", estimate_tokens(str(response.content))))
             await groq_limiter.record_usage(input_tokens, output_tokens)
             groq_limiter.finish_call(started_at, input_tokens, output_tokens)
+            record_llm_tokens(input_tokens, output_tokens)
             agent_logger.info(
                 "LLM call complete",
                 agent=agent_name,
@@ -200,6 +279,27 @@ async def invoke_structured_messages(
             raise
         except Exception as error:
             headers = _headers(error)
+            response = getattr(error, "response", None)
+            status = getattr(error, "status_code", None) or getattr(response, "status_code", None)
+
+            if low_usage and settings.llm_provider == "groq" and status == 429:
+                scope = _rate_limit_scope(error)
+                retry_after = _rate_limit_wait(error, scope)
+                groq_limiter.update_from_headers(headers, include_retry_after=False)
+                groq_limiter.finish_call(started_at, estimated_input, 0)
+                record_rate_limit(scope, retry_after)
+
+                if scope == "daily":
+                    raise LLMRateLimitError(scope, retry_after) from error
+
+                if attempt == 0:
+                    groq_limiter.mark_retry()
+                    await asyncio.sleep(retry_after)
+                    await groq_limiter.wait(estimated_input, estimated_output)
+                    continue
+
+                raise LLMRateLimitError(scope, retry_after) from error
+
             groq_limiter.update_from_headers(headers)
 
             failed = _extract_failed_generation(error)

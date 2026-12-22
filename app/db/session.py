@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy import text
 
 from app.config import settings
 
@@ -105,6 +106,20 @@ async def init_db() -> None:
     async with engine.begin() as conn:
         # Create all tables
         await conn.run_sync(Base.metadata.create_all)
+        if settings.database_url.startswith("sqlite"):
+            def add_user_columns(sync_conn):
+                for table in ("user_profiles", "applications"):
+                    columns = {
+                        row[1]
+                        for row in sync_conn.execute(
+                            text(f"PRAGMA table_info({table})")
+                        ).fetchall()
+                    }
+                    if "user_id" not in columns:
+                        sync_conn.execute(
+                            text(f"ALTER TABLE {table} ADD COLUMN user_id INTEGER")
+                        )
+            await conn.run_sync(add_user_columns)
 
 
 async def close_db() -> None:

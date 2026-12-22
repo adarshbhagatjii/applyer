@@ -52,7 +52,8 @@ async def logger_node(state: ApplicationState) -> ApplicationState:
                 db=db,
                 thread_id=state.get("thread_id", ""),
                 user_email=profile.email,
-                job_info=job_info
+                job_info=job_info,
+                user_id=state.get("user_id"),
             )
             
             # Update with email content

@@ -47,7 +47,7 @@ export default function Review() {
   const job = data?.job_info ?? data?.extracted_job
   const draft = data?.draft_email
   const evaluation = data?.evaluation
-  const isProcessing = ['processing', 'started', 'extracting', 'validating', 'matching', 'generating', 'correcting', 'evaluating'].includes(status)
+  const isProcessing = ['processing', 'running', 'started', 'extracting', 'validating', 'matching', 'matching_generating', 'generating', 'correcting', 'evaluating'].includes(status)
   const edited = subject !== originalSubject || body !== originalBody
   const emails = toArray(job?.hr_emails)
   const isDryRun = detailedHealth.data?.configuration?.dry_run === true
@@ -142,6 +142,23 @@ export default function Review() {
         <Card className="mb-5 border-red-200 bg-red-50 p-4 shadow-none dark:border-red-400/20 dark:bg-red-400/10" role="alert">
           {toArray(data.errors).map((error) => (
             <p key={error} className="text-sm font-semibold text-red-700 dark:text-red-300">{error}</p>
+          ))}
+        </Card>
+      )}
+
+      {data?.needs_manual_review && (
+        <Card className="mb-5 border-amber-200 bg-amber-50 p-4 shadow-none dark:border-amber-400/20 dark:bg-amber-400/10" role="status">
+          <p className="font-bold text-amber-900 dark:text-amber-200">Needs manual review</p>
+          <p className="mt-1 text-sm text-amber-800 dark:text-amber-100">
+            Verify every claim in this draft against your profile before approving it.
+          </p>
+        </Card>
+      )}
+
+      {toArray(data?.warnings).length > 0 && (
+        <Card className="mb-5 border-amber-200 bg-amber-50 p-4 shadow-none dark:border-amber-400/20 dark:bg-amber-400/10" role="status">
+          {toArray(data.warnings).map((warning) => (
+            <p key={warning} className="text-sm font-semibold text-amber-900 dark:text-amber-200">{warning}</p>
           ))}
         </Card>
       )}

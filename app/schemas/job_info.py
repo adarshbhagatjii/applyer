@@ -100,7 +100,7 @@ class JobInfo(BaseModel):
     )
     extraction_method: str = Field(
         default="text",
-        description="Extraction method: 'text', 'vision', or 'hybrid'"
+        description="Extraction method: 'text', 'vision', 'ocr', or 'hybrid'"
     )
     
     @field_validator("hr_emails", mode="after")

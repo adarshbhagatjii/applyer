@@ -1,12 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AlertCircle, ArrowRight } from 'lucide-react'
+import { AlertCircle, ArrowRight, LoaderCircle } from 'lucide-react'
 import { useProfile } from '../hooks/useProfile'
 import { useApplyText } from '../hooks/useApplyText'
 import { useApplyImage } from '../hooks/useApplyImage'
 import TextApplicationForm from '../components/apply/TextApplicationForm'
 import ImageApplicationForm from '../components/apply/ImageApplicationForm'
-import ProgressSteps from '../components/apply/ProgressSteps'
 import Card from '../components/ui/Card'
 import Skeleton from '../components/ui/Skeleton'
 import { getApiErrorMessage, getSuggestedAction } from '../lib/errors'
@@ -18,22 +17,9 @@ export default function NewApplication() {
   const textMutation = useApplyText()
   const imageMutation = useApplyImage()
   const [tab, setTab] = useState('text')
-  const [progressIndex, setProgressIndex] = useState(0)
 
   const isSubmitting = textMutation.isPending || imageMutation.isPending
   const error = textMutation.error || imageMutation.error
-
-  useEffect(() => {
-    if (!isSubmitting) return undefined
-    const interval = window.setInterval(() => {
-      setProgressIndex((value) => (value >= 5 ? 5 : value + 1))
-    }, 1800)
-    return () => window.clearInterval(interval)
-  }, [isSubmitting])
-
-  useEffect(() => {
-    if (isSubmitting) setProgressIndex(0)
-  }, [isSubmitting])
 
   const succeed = (data) => {
     notifySuccess(data?.message || 'Application workflow started.')
@@ -98,12 +84,16 @@ export default function NewApplication() {
       )}
 
       {isSubmitting && (
-        <Card className="p-5" aria-busy="true">
-          <div className="mb-4 flex items-center justify-between">
-            <p className="font-bold text-ink-900 dark:text-white">Agents are preparing your application</p>
-            <span className="text-xs text-slate-400">This may take a moment</span>
+        <Card className="flex items-center justify-between gap-4 p-5" aria-busy="true">
+          <div>
+            <p className="font-bold text-ink-900 dark:text-white">
+              {imageMutation.isPending ? 'Uploading and analyzing screenshot' : 'Preparing your application'}
+            </p>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+              Waiting for the backend to finish processing. This may take a moment.
+            </p>
           </div>
-          <ProgressSteps activeIndex={progressIndex} />
+          <LoaderCircle className="shrink-0 animate-spin text-mint-500" aria-hidden="true" />
         </Card>
       )}
 

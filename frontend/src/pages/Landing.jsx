@@ -34,16 +34,16 @@ export default function Landing() {
             <a href="#workflow" className="transition hover:text-[#267a67]">How it works</a>
             <a href="#safety" className="transition hover:text-[#267a67]">Safety</a>
             <Link
-              to="/dashboard"
+              to="/login"
               className="rounded-xl border border-slate-200 px-5 py-2.5 text-ink-900 transition hover:border-mint-400 dark:border-white/10 dark:text-white"
             >
-              Open Dashboard
+              Sign In
             </Link>
             <Link
-              to="/apply/new"
+              to="/signup"
               className="rounded-xl bg-mint-300 px-5 py-2.5 text-ink-950 shadow-lg shadow-mint-400/20 transition hover:bg-mint-400"
             >
-              Start Applying
+              Get Started
             </Link>
           </nav>
 
@@ -63,8 +63,8 @@ export default function Landing() {
             <div className="flex flex-col gap-3 text-sm font-semibold">
               <a href="#workflow" className="rounded-lg px-3 py-2 hover:bg-slate-50 dark:hover:bg-white/5">How it works</a>
               <a href="#safety" className="rounded-lg px-3 py-2 hover:bg-slate-50 dark:hover:bg-white/5">Safety</a>
-              <Link to="/dashboard" className="rounded-lg px-3 py-2 text-[#267a67]">Open Dashboard</Link>
-              <Link to="/apply/new" className="rounded-lg bg-mint-300 px-3 py-2 text-center text-ink-950">Start Applying</Link>
+              <Link to="/login" className="rounded-lg px-3 py-2 text-[#267a67]">Sign In</Link>
+              <Link to="/signup" className="rounded-lg bg-mint-300 px-3 py-2 text-center text-ink-950">Get Started</Link>
             </div>
           </nav>
         )}

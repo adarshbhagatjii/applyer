@@ -20,6 +20,7 @@ def get_llm(
     temperature: float | None = None,
     streaming: bool = False,
     max_tokens: int | None = None,
+    reasoning_effort: str | None = None,
 ) -> BaseChatModel:
     """
     Get LLM instance based on configured provider.
@@ -47,7 +48,13 @@ def get_llm(
     elif provider == "google":
         return _get_google_llm(model_type, temperature, streaming)
     elif provider == "groq":
-        return _get_groq_llm(model_type, temperature, streaming, max_tokens)
+        return _get_groq_llm(
+            model_type,
+            temperature,
+            streaming,
+            max_tokens,
+            reasoning_effort,
+        )
     else:
         raise ValueError(
             f"Unknown LLM provider: {provider}. "
@@ -142,6 +149,7 @@ def _get_groq_llm(
     temperature: float | None,
     streaming: bool,
     max_tokens: int | None = None,
+    reasoning_effort: str | None = None,
 ) -> ChatGroq:
     """Get Groq LLM instance."""
     if not settings.groq_api_key:
@@ -163,6 +171,7 @@ def _get_groq_llm(
         timeout=settings.llm_timeout_seconds,
         max_retries=0,
         max_tokens=max_tokens,
+        reasoning_effort=reasoning_effort,
     )
 
 

@@ -58,11 +58,13 @@
  * extracted_job?: JobInfo, draft_email?: EmailDraft, cover_letter?: unknown,
  * evaluation?: EmailEvaluation, iteration_count?: number, max_iterations?: number,
  * awaiting_approval?: boolean, can_approve?: boolean, send_result?: EmailSendResult,
- * errors?: string[], created_at?: string, updated_at?: string}} ApplicationStatus
+ * needs_manual_review?: boolean, errors?: string[], warnings?: string[],
+ * created_at?: string, updated_at?: string}} ApplicationStatus
  */
 
 /** @typedef {{thread_id?: string, status?: string, extracted_job?: JobInfo,
- * warnings?: string[], message?: string}} ApplicationStartResponse */
+ * warnings?: string[], needs_manual_review?: boolean,
+ * message?: string}} ApplicationStartResponse */
 
 /** @typedef {{id?: number, thread_id?: string, company?: string, job_title?: string,
  * hr_email?: string, status?: string, overall_score?: number, was_sent?: boolean,

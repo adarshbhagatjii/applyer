@@ -3,14 +3,20 @@ Job application workflow routes.
 """
 
 import uuid
-from typing import Optional
+import hashlib
+import json
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from langgraph.types import Command
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_active_profile, get_application_by_thread_id, get_db
+from app.auth import get_current_user
+from app.db.models import UserModel, UserProfileModel
 from app.graph import create_initial_state, get_application_graph
+from app.graph.state import ApplicationState
+from app.config import settings
 from app.schemas.api_models import (
     ApplicationStartResponse,
     ApplicationStatusResponse,
@@ -18,15 +24,169 @@ from app.schemas.api_models import (
     ApprovalAction,
     ApprovalResponse,
 )
+from app.schemas.job_info import JobInfo
+from app.schemas.profile import UserProfile
+from app.utils.free_mode_cache import free_mode_cache, make_free_mode_cache_key
 from app.utils.logging import api_logger
+from app.utils.llm_usage import start_llm_usage_tracking, stop_llm_usage_tracking
 
 router = APIRouter(prefix="/apply", tags=["Application"])
 
 
-@router.post("/text", response_model=ApplicationStartResponse)
+def _cached_start_response(
+    entry: dict[str, Any],
+    *,
+    status: str,
+    message: str,
+) -> ApplicationStartResponse:
+    job = entry.get("extracted_job")
+    return ApplicationStartResponse(
+        thread_id=entry["thread_id"],
+        status=status,
+        extracted_job=JobInfo.model_validate(job) if job else None,
+        message=message,
+    )
+
+
+async def _start_workflow(
+    initial_state: ApplicationState,
+    profile_model: UserProfileModel,
+    user: UserModel,
+) -> ApplicationStartResponse:
+    """Run one graph request, with durable single-flight caching in free mode."""
+    thread_id = str(uuid.uuid4())
+    cache_key = None
+
+    if settings.free_llm:
+        profile_version = hashlib.sha256(
+            json.dumps(
+                {
+                    "updated_at": profile_model.updated_at.isoformat(),
+                    "profile": profile_model.profile_data,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+                default=str,
+            ).encode("utf-8")
+        ).hexdigest()
+        cache_key = make_free_mode_cache_key(
+            user_id=user.id,
+            input_type=initial_state["input_type"],
+            raw_text=initial_state.get("raw_text"),
+            image_bytes=initial_state.get("image_bytes"),
+            profile_version=profile_version,
+        )
+        claim = await free_mode_cache.claim(cache_key, thread_id)
+        if not claim["claimed"]:
+            api_logger.info(
+                "Application LLM usage",
+                thread_id=claim["thread_id"],
+                mode="free",
+                llm_calls=0,
+                input_tokens=0,
+                output_tokens=0,
+                total_tokens=0,
+                cache_hit=bool(claim.get("cache_hit")),
+            )
+            if claim.get("cache_hit"):
+                return ApplicationStartResponse.model_validate(claim["response"])
+            if claim.get("duplicate"):
+                api_logger.info(
+                    "Duplicate free-mode application request",
+                    thread_id=claim["thread_id"],
+                    cache_hit=False,
+                )
+                return _cached_start_response(
+                    claim,
+                    status="running",
+                    message="An identical application request is already running.",
+                )
+            if claim.get("rate_limited"):
+                return _cached_start_response(
+                    claim,
+                    status="failed",
+                    message=claim.get("error_message")
+                    or "The Groq rate limit is active; wait before retrying.",
+                )
+        thread_id = claim["thread_id"]
+        initial_state["free_cache_key"] = cache_key
+
+    initial_state["thread_id"] = thread_id
+    initial_state["user_id"] = user.id
+    initial_state["user_profile"] = UserProfile(**profile_model.profile_data)
+    usage, usage_token = start_llm_usage_tracking()
+    mode = "free" if settings.free_llm else "standard"
+
+    try:
+        application_graph = await get_application_graph()
+        config = {"configurable": {"thread_id": thread_id}}
+        final_state = await application_graph.ainvoke(initial_state, config)
+        status = final_state.get("current_stage", "started")
+        errors = final_state.get("errors", [])
+        message = (
+            "; ".join(errors)
+            if settings.free_llm and status == "failed" and errors
+            else "Application workflow started"
+        )
+        response_data: dict[str, Any] = {
+            "thread_id": thread_id,
+            "status": status,
+            "extracted_job": final_state.get("extracted_job"),
+            "warnings": final_state.get("warnings", []),
+            "message": message,
+        }
+        if settings.free_llm:
+            response_data["needs_manual_review"] = final_state.get(
+                "needs_manual_review",
+                False,
+            )
+        response = ApplicationStartResponse(
+            **response_data,
+        )
+
+        if cache_key:
+            if status == "failed":
+                await free_mode_cache.fail(
+                    cache_key,
+                    message,
+                    retry_after_seconds=usage.retry_after_seconds,
+                )
+            else:
+                await free_mode_cache.complete(
+                    cache_key,
+                    response.model_dump(mode="json"),
+                )
+        return response
+    except Exception as error:
+        if cache_key:
+            await free_mode_cache.fail(
+                cache_key,
+                str(error),
+                retry_after_seconds=usage.retry_after_seconds,
+            )
+        raise
+    finally:
+        api_logger.info(
+            "Application LLM usage",
+            thread_id=thread_id,
+            mode=mode,
+            llm_calls=usage.calls,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            total_tokens=usage.total_tokens,
+        )
+        stop_llm_usage_tracking(usage_token)
+
+
+@router.post(
+    "/text",
+    response_model=ApplicationStartResponse,
+    response_model_exclude_unset=True,
+)
 async def apply_with_text(
     request: ApplyTextRequest,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    user: UserModel = Depends(get_current_user),
 ) -> ApplicationStartResponse:
     """
     Start job application workflow with text input.
@@ -43,7 +203,7 @@ async def apply_with_text(
     api_logger.info("Starting application with text", length=len(request.text))
     
     # Check for profile
-    profile_model = await get_active_profile(db)
+    profile_model = await get_active_profile(db, user_id=user.id)
     if not profile_model:
         raise HTTPException(
             status_code=400,
@@ -51,42 +211,11 @@ async def apply_with_text(
         )
     
     try:
-        # Create initial state
-        thread_id = str(uuid.uuid4())
         initial_state = create_initial_state(
             text=request.text,
             user_notes=request.user_notes
         )
-        initial_state["thread_id"] = thread_id
-        
-        # Get user profile
-        from app.schemas.profile import UserProfile
-        initial_state["user_profile"] = UserProfile(**profile_model.profile_data)
-        
-        # Get graph
-        app = await get_application_graph()
-        
-        # Start workflow (run async)
-        config = {"configurable": {"thread_id": thread_id}}
-        
-        # Invoke graph asynchronously
-        # This will run until it hits the approval interrupt
-        final_state = await app.ainvoke(initial_state, config)
-        
-        api_logger.info(
-            "Workflow started",
-            thread_id=thread_id,
-            stage=final_state.get("current_stage")
-        )
-        
-        # Return initial response
-        return ApplicationStartResponse(
-            thread_id=thread_id,
-            status=final_state.get("current_stage", "started"),
-            extracted_job=final_state.get("extracted_job"),
-            warnings=final_state.get("warnings", []),
-            message="Application workflow started"
-        )
+        return await _start_workflow(initial_state, profile_model, user)
     
     except Exception as e:
         api_logger.error(f"Failed to start workflow: {e}", exc_info=True)
@@ -96,11 +225,16 @@ async def apply_with_text(
         )
 
 
-@router.post("/image", response_model=ApplicationStartResponse)
+@router.post(
+    "/image",
+    response_model=ApplicationStartResponse,
+    response_model_exclude_unset=True,
+)
 async def apply_with_image(
     file: UploadFile = File(...),
     user_notes: Optional[str] = Form(None),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    user: UserModel = Depends(get_current_user),
 ) -> ApplicationStartResponse:
     """
     Start job application workflow with image input.
@@ -118,7 +252,7 @@ async def apply_with_image(
     api_logger.info("Starting application with image", filename=file.filename)
     
     # Check for profile
-    profile_model = await get_active_profile(db)
+    profile_model = await get_active_profile(db, user_id=user.id)
     if not profile_model:
         raise HTTPException(
             status_code=400,
@@ -139,39 +273,12 @@ async def apply_with_image(
         # Read image
         image_bytes = await file.read()
         
-        # Create initial state
-        thread_id = str(uuid.uuid4())
         initial_state = create_initial_state(
             image_bytes=image_bytes,
             image_format=file_ext,
             user_notes=user_notes
         )
-        initial_state["thread_id"] = thread_id
-        
-        # Get user profile
-        from app.schemas.profile import UserProfile
-        initial_state["user_profile"] = UserProfile(**profile_model.profile_data)
-        
-        # Get graph
-        app = await get_application_graph()
-        
-        # Start workflow
-        config = {"configurable": {"thread_id": thread_id}}
-        final_state = await app.ainvoke(initial_state, config)
-        
-        api_logger.info(
-            "Workflow started with image",
-            thread_id=thread_id,
-            stage=final_state.get("current_stage")
-        )
-        
-        return ApplicationStartResponse(
-            thread_id=thread_id,
-            status=final_state.get("current_stage", "started"),
-            extracted_job=final_state.get("extracted_job"),
-            warnings=final_state.get("warnings", []),
-            message="Application workflow started with image"
-        )
+        return await _start_workflow(initial_state, profile_model, user)
     
     except Exception as e:
         api_logger.error(f"Failed to start workflow with image: {e}", exc_info=True)
@@ -181,10 +288,15 @@ async def apply_with_image(
         )
 
 
-@router.get("/{thread_id}", response_model=ApplicationStatusResponse)
+@router.get(
+    "/{thread_id}",
+    response_model=ApplicationStatusResponse,
+    response_model_exclude_unset=True,
+)
 async def get_application_status(
     thread_id: str,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    user: UserModel = Depends(get_current_user),
 ) -> ApplicationStatusResponse:
     """
     Get application workflow status.
@@ -201,6 +313,9 @@ async def get_application_status(
     api_logger.info("Getting application status", thread_id=thread_id)
     
     try:
+        db_application = await get_application_by_thread_id(db, thread_id)
+        if db_application is not None and getattr(db_application, "user_id", None) not in (None, user.id):
+            raise HTTPException(status_code=404, detail="Application not found")
         # Get graph
         app = await get_application_graph()
         
@@ -226,21 +341,31 @@ async def get_application_status(
         if state.get("current_stage") != "failed":
             final_draft = get_final_email(state)
 
+        response_data: dict[str, Any] = {
+            "thread_id": thread_id,
+            "status": state.get("current_stage", "unknown"),
+            "job_info": state.get("extracted_job"),
+            "draft_email": final_draft,
+            "cover_letter": state.get("draft_cover_letter"),
+            "evaluation": state.get("evaluation"),
+            "iteration_count": state.get("iteration_count", 0),
+            "max_iterations": state.get("max_iterations", 3),
+            "awaiting_approval": state.get("awaiting_approval", False),
+            "can_approve": state.get("current_stage") == "awaiting_approval",
+            "send_result": state.get("send_result"),
+            "errors": state.get("errors", []),
+            "created_at": state.get("workflow_started_at"),
+            "updated_at": state.get("workflow_completed_at"),
+        }
+        if settings.free_llm:
+            response_data["needs_manual_review"] = state.get(
+                "needs_manual_review",
+                False,
+            )
+            response_data["warnings"] = state.get("warnings", [])
+
         return ApplicationStatusResponse(
-            thread_id=thread_id,
-            status=state.get("current_stage", "unknown"),
-            job_info=state.get("extracted_job"),
-            draft_email=final_draft,
-            cover_letter=state.get("draft_cover_letter"),
-            evaluation=state.get("evaluation"),
-            iteration_count=state.get("iteration_count", 0),
-            max_iterations=state.get("max_iterations", 3),
-            awaiting_approval=state.get("awaiting_approval", False),
-            can_approve=state.get("current_stage") == "awaiting_approval",
-            send_result=state.get("send_result"),
-            errors=state.get("errors", []),
-            created_at=state.get("workflow_started_at"),
-            updated_at=state.get("workflow_completed_at")
+            **response_data,
         )
     
     except HTTPException:
@@ -257,7 +382,8 @@ async def get_application_status(
 async def approve_application(
     thread_id: str,
     action: ApprovalAction,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    user: UserModel = Depends(get_current_user),
 ) -> ApprovalResponse:
     """
     Approve, edit, or reject application email.
@@ -279,6 +405,9 @@ async def approve_application(
     )
     
     try:
+        db_application = await get_application_by_thread_id(db, thread_id)
+        if db_application is not None and getattr(db_application, "user_id", None) not in (None, user.id):
+            raise HTTPException(status_code=404, detail="Application not found")
         # Get graph
         app = await get_application_graph()
         
@@ -347,7 +476,8 @@ async def get_application_history(
     status: Optional[str] = None,
     limit: int = 20,
     offset: int = 0,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    user: UserModel = Depends(get_current_user),
 ):
     """
     Get application history.
@@ -369,8 +499,8 @@ async def get_application_history(
         from app.db import get_applications
         
         # Get active profile
-        profile_model = await get_active_profile(db)
-        user_email = profile_model.email if profile_model else None
+        profile_model = await get_active_profile(db, user_id=user.id)
+        user_email = profile_model.email if profile_model else user.email
         
         applications = await get_applications(
             db=db,

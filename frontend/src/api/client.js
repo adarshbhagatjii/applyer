@@ -9,6 +9,15 @@ export const apiClient = axios.create({
   },
 })
 
+apiClient.interceptors.request.use((config) => {
+  const token =
+    typeof localStorage !== 'undefined'
+      ? localStorage.getItem('ai-job-applier-token')
+      : null
+  if (token) config.headers.Authorization = `Bearer ${token}`
+  return config
+})
+
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {

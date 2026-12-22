@@ -24,11 +24,18 @@ def route_after_validation(
     """
     if state.get("should_stop"):
         return "error_handler"
-    
     if state.get("validation_passed"):
         return "matcher_node"
     
     return "error_handler"
+
+
+def route_after_free_validation(
+    state: ApplicationState,
+) -> Literal["free_mode_node", "error_handler"]:
+    if state.get("should_stop"):
+        return "error_handler"
+    return "free_mode_node" if state.get("validation_passed") else "error_handler"
 
 
 def route_after_evaluator(
@@ -91,6 +98,16 @@ def route_after_matcher(
     if state.get("should_stop"):
         return "error_handler"
     return "generator_node"
+
+
+def route_after_free_mode(
+    state: ApplicationState,
+) -> Literal["approval_node", "complete", "error_handler"]:
+    if state.get("should_stop") and state.get("current_stage") == "failed":
+        return "error_handler"
+    if state.get("free_recommendation") == "do_not_apply" or state.get("current_stage") == "not_recommended":
+        return "complete"
+    return "approval_node"
 
 
 def route_after_generator(
