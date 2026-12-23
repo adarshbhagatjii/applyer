@@ -94,8 +94,8 @@ applyer/
 │   ├── gmail_credentials.json
 │   └── gmail_token.json
 │
-├── applyer.db                     # SQLite database (gitignored)
-└── checkpoints.db                 # LangGraph checkpoints (gitignored)
+├── PostgreSQL volume              # Application database (Docker Compose)
+└── checkpoints.db                 # LangGraph SQLite checkpoints (gitignored)
 ```
 
 ## Build Stages
@@ -156,6 +156,6 @@ applyer/
 3. **Provider Flexibility**: LLM factory supports OpenAI, Anthropic, Google
 4. **Safety First**: DRY_RUN and human approval by default
 5. **LangGraph StateGraph**: Fully typed state with checkpointing
-6. **Async Everything**: FastAPI async endpoints, aiosmtplib, aiosqlite
+6. **Async Everything**: FastAPI async endpoints, asyncpg, and aiosqlite for SQLite-backed workflow data
 7. **Structured Outputs**: LLM responses are parsed into Pydantic models
 8. **Error Handling**: Graceful degradation and clear error states

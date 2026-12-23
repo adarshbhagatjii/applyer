@@ -163,7 +163,7 @@ class Settings(BaseSettings):
 
     # ----- Database Configuration -----
     database_url: str = Field(
-        default="sqlite+aiosqlite:///./applyer.db",
+        default="postgresql+asyncpg://applyer:change-me@localhost:5432/applyer",
         description="SQLAlchemy database URL"
     )
     langgraph_checkpoint_db: str = Field(

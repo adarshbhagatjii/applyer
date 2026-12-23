@@ -59,7 +59,7 @@ The system is designed for supervised use. Dry-run and manual approval are enabl
 
 | Layer | Technologies |
 |---|---|
-| Backend | FastAPI, Pydantic, SQLAlchemy, SQLite, aiOSQLite |
+| Backend | FastAPI, Pydantic, SQLAlchemy, PostgreSQL, asyncpg |
 | Agent Workflow | LangChain, LangGraph |
 | LLM Providers | OpenAI, Anthropic, Google Gemini, Groq |
 | Resume and OCR | PyPDF, Pillow, RapidOCR |
@@ -221,14 +221,16 @@ Configure the backend environment:
 cp .env.example .env
 ```
 
-Start the backend:
+Start the backend and PostgreSQL:
 
 ```bash
 docker-compose up -d --build
 docker-compose logs -f app
 ```
 
-The API is available at http://localhost:8000.
+The API is available at http://localhost:8000. PostgreSQL data is stored in
+the Docker volume `postgres_data`. Set a strong `POSTGRES_PASSWORD` in `.env`
+before deployment.
 
 To build and run the frontend container independently:
 
@@ -323,11 +325,35 @@ RAPID_OCR_ENABLED=false
 ### Database and Storage
 
 ```dotenv
-DATABASE_URL=sqlite+aiosqlite:///./applyer.db
+DATABASE_URL=postgresql+asyncpg://applyer:change-me@localhost:5432/applyer
+POSTGRES_DB=applyer
+POSTGRES_USER=applyer
+POSTGRES_PASSWORD=change-me
 LANGGRAPH_CHECKPOINT_DB=checkpoints.db
 RESUME_UPLOAD_DIR=./data/resumes
 MAX_RESUME_SIZE_MB=5
 ```
+
+The application database now uses PostgreSQL. `DATABASE_URL` must be an
+async SQLAlchemy URL (`postgresql+asyncpg://...`). Docker Compose starts
+PostgreSQL automatically and connects the app to it. When running the app
+directly on your machine, start a PostgreSQL server and use its connection URL.
+
+#### Copy existing SQLite application data
+
+Back up `applyer.db` first. With the new Docker Compose stack running, copy the
+legacy database into the app container and run the importer:
+
+```bash
+docker compose cp ./applyer.db app:/tmp/applyer.db
+docker compose exec app python -m app.db.migrate_sqlite_to_postgres --source /tmp/applyer.db
+```
+
+The importer creates the application tables, copies their common columns and
+preserves row IDs. It refuses to merge into any non-empty destination table.
+Keep the SQLite backup until you have verified the migrated records. LangGraph
+checkpoints and the free-mode cache are separate SQLite stores and are not
+included in this application-data copy.
 
 ## Using the Application
 
