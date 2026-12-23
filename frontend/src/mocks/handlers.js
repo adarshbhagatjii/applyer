@@ -47,6 +47,7 @@ const application = {
   can_approve: true,
   errors: [],
   send_result: null,
+  sender_email: 'ada@gmail.com',
 }
 
 export const handlers = [
@@ -74,6 +75,22 @@ export const handlers = [
     }),
   ),
   http.get(`${baseUrl}/profile`, () => HttpResponse.json({ profile })),
+  http.get(`${baseUrl}/email/status`, () =>
+    HttpResponse.json({ connected: true, email: 'ada@gmail.com' }),
+  ),
+  http.post(`${baseUrl}/email/connect`, () =>
+    HttpResponse.json({ authorization_url: 'https://accounts.google.com/mock-oauth' }),
+  ),
+  http.post(`${baseUrl}/email/callback`, async ({ request }) => {
+    const payload = await request.json()
+    if (payload.error) {
+      return HttpResponse.json({ detail: 'Gmail authorization was denied.' }, { status: 400 })
+    }
+    return HttpResponse.json({ connected: true, email: 'ada@gmail.com' })
+  }),
+  http.delete(`${baseUrl}/email/disconnect`, () =>
+    HttpResponse.json({ connected: false, email: null }),
+  ),
   http.put(`${baseUrl}/profile`, async ({ request }) => {
     const updates = await request.json()
     return HttpResponse.json({ profile: { ...profile, ...updates } })

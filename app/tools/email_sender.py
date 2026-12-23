@@ -1,12 +1,5 @@
-"""
-Email sender tool.
+"""Email sender helpers for dry runs and MIME construction."""
 
-Sends emails via SMTP or Gmail API with retry logic and rate limiting.
-LangChain @tool decorator for use in graph nodes.
-"""
-
-import asyncio
-import base64
 from datetime import datetime
 from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
@@ -14,14 +7,7 @@ from email.mime.text import MIMEText
 from pathlib import Path
 from typing import Optional
 
-import aiosmtplib
 from langchain_core.tools import tool
-from tenacity import (
-    retry,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
 
 from app.config import settings
 from app.schemas.email import EmailAttachment, EmailSendResult, EmailToSend
@@ -30,14 +16,10 @@ from app.utils.logging import tool_logger
 
 class EmailSender:
     """
-    Email sending with SMTP and Gmail API support.
+    Dry-run logging and MIME message construction.
     
     Features:
-    - SMTP with STARTTLS (Gmail App Password support)
-    - Gmail API with OAuth (future enhancement)
-    - Retry with exponential backoff
-    - Dry-run mode
-    - Rate limiting integration
+    - Dry-run logging
     - Attachment support
     """
     
@@ -45,19 +27,9 @@ class EmailSender:
         """Initialize email sender."""
         self.logger = tool_logger
     
-    @retry(
-        retry=retry_if_exception_type((aiosmtplib.SMTPException, ConnectionError)),
-        stop=stop_after_attempt(settings.max_retry_attempts),
-        wait=wait_exponential(
-            multiplier=settings.retry_backoff_seconds,
-            min=1,
-            max=30
-        ),
-        reraise=True,
-    )
-    async def send_smtp(self, email: EmailToSend) -> EmailSendResult:
+    async def send_dry_run(self, email: EmailToSend) -> EmailSendResult:
         """
-        Send email via SMTP with retry logic.
+        Return a dry-run result; server-wide SMTP sending is disabled.
         
         Args:
             email: Email to send.
@@ -65,85 +37,28 @@ class EmailSender:
         Returns:
             Send result.
         """
-        # Dry run mode
-        if settings.dry_run:
-            self.logger.info(
-                "DRY RUN: Would send email",
-                to=email.to_email,
-                subject=email.subject
+        if not settings.dry_run:
+            raise RuntimeError(
+                "Server-wide SMTP sending is disabled; connect the user's Gmail account."
             )
-            return EmailSendResult(
-                success=True,
-                message_id=f"dry-run-{datetime.utcnow().timestamp()}",
-                sent_at=datetime.utcnow(),
-                dry_run=True,
-            )
-        
-        try:
-            # Create message
-            message = self._create_mime_message(email)
-            
-            # Connect and send
-            async with aiosmtplib.SMTP(
-                hostname=settings.smtp_host,
-                port=settings.smtp_port,
-                timeout=settings.email_send_timeout_seconds,
-            ) as smtp:
-                # Start TLS
-                await smtp.starttls()
-                
-                # Login
-                await smtp.login(
-                    settings.smtp_username,
-                    settings.smtp_app_password
-                )
-                
-                # Send
-                response = await smtp.send_message(message)
-                
-                self.logger.info(
-                    "Email sent successfully",
-                    to=email.to_email,
-                    subject=email.subject,
-                    response=response
-                )
-                
-                return EmailSendResult(
-                    success=True,
-                    message_id=message.get("Message-ID"),
-                    sent_at=datetime.utcnow(),
-                    dry_run=False,
-                    smtp_response=str(response),
-                )
-        
-        except aiosmtplib.SMTPException as e:
-            self.logger.error(
-                f"SMTP error: {e}",
-                to=email.to_email,
-                subject=email.subject
-            )
-            return EmailSendResult(
-                success=False,
-                sent_at=None,
-                dry_run=False,
-                error_message=f"SMTP error: {str(e)}",
-                smtp_response=str(e),
-            )
-        
-        except Exception as e:
-            self.logger.error(
-                f"Failed to send email: {e}",
-                to=email.to_email,
-                subject=email.subject
-            )
-            return EmailSendResult(
-                success=False,
-                sent_at=None,
-                dry_run=False,
-                error_message=str(e),
-            )
+        self.logger.info(
+            "DRY RUN: Would send email",
+            to=email.to_email,
+            subject=email.subject,
+        )
+        return EmailSendResult(
+            success=True,
+            message_id=f"dry-run-{datetime.utcnow().timestamp()}",
+            sent_at=datetime.utcnow(),
+            dry_run=True,
+        )
     
-    def _create_mime_message(self, email: EmailToSend) -> MIMEMultipart:
+    def _create_mime_message(
+        self,
+        email: EmailToSend,
+        from_email: Optional[str] = None,
+        from_name: Optional[str] = None,
+    ) -> MIMEMultipart:
         """
         Create MIME message with attachments.
         
@@ -160,7 +75,13 @@ class EmailSender:
             message = MIMEMultipart()
         
         # Headers
-        message["From"] = f"{settings.from_name} <{settings.from_email}>"
+        sender_email = from_email or ""
+        sender_name = from_name or ""
+        message["From"] = (
+            f"{sender_name} <{sender_email}>"
+            if sender_name and sender_email
+            else sender_email or ""
+        )
         message["To"] = email.to_email
         message["Subject"] = email.subject
         
@@ -220,36 +141,9 @@ class EmailSender:
         except Exception as e:
             self.logger.error(f"Failed to attach file: {e}", file=attachment.filename)
     
-    async def send_gmail_api(self, email: EmailToSend) -> EmailSendResult:
-        """
-        Send email via Gmail API (OAuth).
-        
-        This is a more secure alternative to SMTP with App Passwords.
-        Requires OAuth credentials and token management.
-        
-        Args:
-            email: Email to send.
-            
-        Returns:
-            Send result.
-            
-        Note:
-            Currently returns a placeholder. Full Gmail API implementation
-            requires google-auth and google-api-python-client setup with
-            OAuth flow for token generation.
-        """
-        # TODO: Implement Gmail API sending
-        # 1. Load credentials from settings.gmail_credentials_path
-        # 2. Build service with credentials
-        # 3. Create message
-        # 4. Send via service.users().messages().send()
-        
-        self.logger.warning("Gmail API not fully implemented, falling back to SMTP")
-        return await self.send_smtp(email)
-    
     async def send(self, email: EmailToSend) -> EmailSendResult:
         """
-        Send email using configured method (SMTP or Gmail API).
+        Send a dry-run email or reject calls without an authenticated user grant.
         
         Args:
             email: Email to send.
@@ -257,10 +151,11 @@ class EmailSender:
         Returns:
             Send result.
         """
-        if settings.use_gmail_api:
-            return await self.send_gmail_api(email)
-        else:
-            return await self.send_smtp(email)
+        if settings.dry_run:
+            return await self.send_dry_run(email)
+        raise RuntimeError(
+            "Live email sending requires the authenticated user's Gmail connection."
+        )
 
 
 # Global sender instance
@@ -363,25 +258,14 @@ def validate_email_config() -> dict[str, bool | str]:
         Dictionary with validation results.
     """
     errors = []
-    
-    if not settings.use_gmail_api:
-        # SMTP validation
-        if not settings.smtp_username:
-            errors.append("SMTP_USERNAME not configured")
-        if not settings.smtp_app_password:
-            errors.append("SMTP_APP_PASSWORD not configured")
-        if not settings.from_email:
-            errors.append("FROM_EMAIL not configured")
-    else:
-        # Gmail API validation
-        if not settings.gmail_credentials_path.exists():
-            errors.append(
-                f"Gmail credentials not found: {settings.gmail_credentials_path}"
-            )
+    try:
+        settings.validate_email_config()
+    except ValueError as error:
+        errors.append(str(error))
     
     return {
         "valid": len(errors) == 0,
-        "method": "gmail_api" if settings.use_gmail_api else "smtp",
+        "method": "dry_run" if settings.dry_run else "gmail_user",
         "dry_run": settings.dry_run,
         "auto_send": settings.auto_send,
         "errors": errors,

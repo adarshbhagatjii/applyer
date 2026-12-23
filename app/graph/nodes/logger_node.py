@@ -14,6 +14,7 @@ from app.db.crud import (
 )
 from app.db.session import get_session_factory
 from app.graph.state import ApplicationState, get_final_email
+from app.schemas.email import EmailSendResult
 from app.utils.logging import graph_logger
 
 
@@ -113,8 +114,18 @@ async def logger_node(state: ApplicationState) -> ApplicationState:
         state["errors"].append(f"Database logging error: {str(e)}")
         state["warnings"].append("Application may not be fully logged to database")
     
-    # Mark workflow as completed
-    state["current_stage"] = "completed"
+    send_result = state.get("send_result")
+    if isinstance(send_result, dict):
+        send_result = EmailSendResult.model_validate(send_result)
+        state["send_result"] = send_result
+    if send_result and not send_result.success:
+        state["current_stage"] = "failed"
+    elif send_result and send_result.dry_run:
+        state["current_stage"] = "dry_run_sent"
+    elif send_result:
+        state["current_stage"] = "sent"
+    else:
+        state["current_stage"] = "completed"
     state["workflow_completed_at"] = datetime.utcnow().isoformat()
     
     graph_logger.info("Workflow completed")

@@ -22,6 +22,10 @@ from app.schemas.job_info import JobInfo
 from app.schemas.profile import UserProfile
 
 
+class ProfileEmailConflictError(ValueError):
+    """Raised when a profile email belongs to a different authenticated user."""
+
+
 # ===== User Profile Operations =====
 
 async def create_or_update_profile(
@@ -50,16 +54,18 @@ async def create_or_update_profile(
             profile_row.is_active = False
 
     # Check if profile exists
-    stmt = select(UserProfileModel).where(
-        UserProfileModel.email == profile.email,
-        *([UserProfileModel.user_id == user_id] if user_id is not None else []),
-    )
+    stmt = select(UserProfileModel).where(UserProfileModel.email == profile.email)
     result = await db.execute(stmt)
     existing = result.scalar_one_or_none()
     
     profile_data = profile.model_dump(mode="json")
     
     if existing:
+        if existing.user_id not in (None, user_id):
+            raise ProfileEmailConflictError(
+                "This resume email is already associated with another account."
+            )
+
         # Update existing
         existing.full_name = profile.full_name
         existing.phone = profile.phone
@@ -158,6 +164,10 @@ async def create_application(
     Returns:
         Created application model.
     """
+    existing = await get_application_by_thread_id(db, thread_id)
+    if existing is not None:
+        return existing
+
     app = ApplicationModel(
         thread_id=thread_id,
         user_email=user_email,
@@ -168,11 +178,13 @@ async def create_application(
         job_location=job_info.location,
         job_code=job_info.job_code,
         job_info_data=job_info.model_dump(mode="json"),
-        email_subject="",  # Will be filled later
+        email_subject="",
         email_body="",
         status="started",
     )
     db.add(app)
+    await db.flush()
+    await db.flush()
     return app
 
 
@@ -281,11 +293,17 @@ async def update_application_send_result(
     """
     app = await get_application_by_thread_id(db, thread_id)
     if app:
-        app.was_sent = send_result.success
-        app.sent_at = send_result.sent_at
+        app.was_sent = send_result.success and not send_result.dry_run
+        app.sent_at = send_result.sent_at if app.was_sent else None
         app.send_result_data = send_result.model_dump(mode="json")
         app.is_dry_run = send_result.dry_run
-        app.status = "sent" if send_result.success else "failed"
+        app.status = (
+            "failed"
+            if not send_result.success
+            else "dry_run_sent"
+            if send_result.dry_run
+            else "sent"
+        )
         app.completed_at = datetime.utcnow()
         app.updated_at = datetime.utcnow()
         db.add(app)

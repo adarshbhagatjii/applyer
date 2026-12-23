@@ -43,26 +43,30 @@ GROQ_API_KEY=gsk-your-groq-key-here
 # LLM_PROVIDER=google
 # GOOGLE_API_KEY=...
 
-# Required: Email (use App Password!)
-SMTP_USERNAME=your-email@gmail.com
-SMTP_APP_PASSWORD=your-16-char-app-password
-FROM_EMAIL=your-email@gmail.com
-FROM_NAME="Your Name"
-
 # Safety (keep these for testing)
 DRY_RUN=true
 AUTO_SEND=false
 ```
 
-### 3. Get Gmail App Password
+### 3. Configure Google OAuth for Gmail
 
-🔐 **NEVER use your real Gmail password!**
+In Google Cloud Console:
 
-1. Go to: https://myaccount.google.com/security
-2. Enable **2-Step Verification**
-3. Go to **App passwords** (search for it)
-4. Select **Mail** → Generate
-5. Copy the 16-character password to `.env`
+1. Create a project and enable the Gmail API.
+2. Configure the OAuth consent screen and add your account as a test user.
+3. Create an OAuth client ID for a **Web application**.
+4. Add `http://localhost:3000/oauth/gmail` as an authorized redirect URI.
+5. Use only `openid`, `https://www.googleapis.com/auth/userinfo.email`, and
+   `https://www.googleapis.com/auth/gmail.send`.
+6. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+   `GOOGLE_REDIRECT_URI=http://localhost:3000/oauth/gmail`, and a generated
+   `TOKEN_ENCRYPTION_KEY` in `.env`.
+
+Generate the encryption key with:
+
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
 
 ### 4. Start Server
 ```bash
@@ -73,6 +77,9 @@ uvicorn app.main:app --reload
 
 ### 5. Open Docs
 Visit: http://localhost:8000/docs
+
+Open the frontend at http://localhost:3000, sign up or sign in, and use
+**Profile → Connect Gmail** to authorize the sender account.
 
 ## 🎯 First Application (3 API calls)
 
@@ -112,7 +119,7 @@ curl -X POST http://localhost:8000/apply/YOUR_THREAD_ID/approve \
 4. ✅ **Corrects** grammar, tone, and checks for fabrications
 5. ✅ **Evaluates** quality across 6 dimensions
 6. ⏸️ **Pauses** for your approval
-7. ✅ **Sends** email (in DRY_RUN mode: just logs)
+7. ✅ **Sends** from your connected Gmail (in DRY_RUN mode: no message is sent)
 
 ## 🧪 Test Mode
 
@@ -163,10 +170,10 @@ docker-compose logs -f app
 - Google: `GOOGLE_API_KEY=...`
 
 ### "Email configuration invalid"
-→ Use Gmail App Password (16 chars), not real password
+→ Set the Google OAuth client ID, secret, and Fernet encryption key. Connect your Gmail account from Profile.
 
-### "SMTP authentication failed"
-→ Enable 2-Step Verification, then create App Password
+### "Gmail send permission was not granted"
+→ Retry **Connect Gmail** and approve the requested `gmail.send` permission.
 
 ### Tests failing
 → Run: `pytest -v` to see specific failures

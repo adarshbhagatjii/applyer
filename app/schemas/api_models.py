@@ -122,6 +122,10 @@ class ApplicationStatusResponse(BaseModel):
         default=False,
         description="Whether draft is ready for approval"
     )
+    sender_email: Optional[EmailStr] = Field(
+        default=None,
+        description="Connected Gmail address used for live sending",
+    )
     needs_manual_review: bool = Field(
         default=False,
         description="Whether this draft must be manually reviewed before use",

@@ -9,11 +9,12 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from langgraph.types import Command
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_active_profile, get_application_by_thread_id, get_db
 from app.auth import get_current_user
-from app.db.models import UserModel, UserProfileModel
+from app.db.models import GmailAccountModel, UserModel, UserProfileModel
 from app.graph import create_initial_state, get_application_graph
 from app.graph.state import ApplicationState
 from app.config import settings
@@ -332,13 +333,18 @@ async def get_application_status(
             )
         
         state = state_snapshot.values
+        if state.get("user_id") != user.id:
+            raise HTTPException(status_code=404, detail="Application not found")
         
         # Get final email only when it is safe to present it.
         from app.graph.state import get_final_email
         
         # Build response
         final_draft = None
-        if state.get("current_stage") != "failed":
+        if (
+            state.get("current_stage") != "failed"
+            or state.get("stop_reason") == "gmail_reconnect_required"
+        ):
             final_draft = get_final_email(state)
 
         response_data: dict[str, Any] = {
@@ -351,7 +357,11 @@ async def get_application_status(
             "iteration_count": state.get("iteration_count", 0),
             "max_iterations": state.get("max_iterations", 3),
             "awaiting_approval": state.get("awaiting_approval", False),
-            "can_approve": state.get("current_stage") == "awaiting_approval",
+            "can_approve": (
+                state.get("current_stage") == "awaiting_approval"
+                or state.get("stop_reason") == "gmail_reconnect_required"
+            ),
+            "sender_email": await _get_sender_email(db, user.id),
             "send_result": state.get("send_result"),
             "errors": state.get("errors", []),
             "created_at": state.get("workflow_started_at"),
@@ -422,14 +432,67 @@ async def approve_application(
             )
         
         state = state_snapshot.values
+        if state.get("user_id") != user.id:
+            raise HTTPException(status_code=404, detail="Application not found")
         
-        # Verify it's awaiting approval
-        if not state.get("awaiting_approval"):
+        retryable_gmail_failure = (
+            state.get("current_stage") == "failed"
+            and state.get("stop_reason") == "gmail_reconnect_required"
+        )
+        if not state.get("awaiting_approval") and not retryable_gmail_failure:
             raise HTTPException(
                 status_code=400,
                 detail="Application is not awaiting approval"
             )
         
+        if action.action in {"approve", "edit"} and not settings.dry_run:
+            account_result = await db.execute(
+                select(GmailAccountModel).where(GmailAccountModel.user_id == user.id)
+            )
+            if account_result.scalar_one_or_none() is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Connect or reconnect Gmail before approving a live email.",
+                )
+
+        if retryable_gmail_failure:
+            from app.graph.nodes.sender_node import sender_node
+
+            retry_state = dict(state)
+            retry_state["errors"] = [
+                error
+                for error in retry_state.get("errors", [])
+                if error != "Reconnect Gmail to send this application."
+            ]
+            retry_state["send_result"] = None
+            retry_state["should_stop"] = False
+            retry_state["stop_reason"] = None
+            retry_state["current_stage"] = "sending"
+            retry_state["approval_status"] = action.action
+            if action.action == "edit":
+                retry_state["user_edited_subject"] = action.edited_subject
+                retry_state["user_edited_body"] = action.edited_body
+            retry_state = await sender_node(retry_state)
+            await app.aupdate_state(config, retry_state, as_node="sender_node")
+            final_state = await app.ainvoke(None, config)
+            send_result = final_state.get("send_result")
+            send_succeeded = (
+                send_result.get("success", False)
+                if isinstance(send_result, dict)
+                else bool(send_result and send_result.success)
+            )
+            return ApprovalResponse(
+                thread_id=thread_id,
+                action_taken=action.action,
+                status=final_state.get("current_stage", "unknown"),
+                message=(
+                    "Application email sent."
+                    if send_succeeded
+                    else "Gmail send failed. Reconnect Gmail and retry."
+                ),
+                send_result=send_result,
+            )
+
         # Resume workflow with approval data
         # LangGraph will resume from the interrupt() call in approval_node
         approval_data = {
@@ -453,12 +516,26 @@ async def approve_application(
         )
         
         # Return result
+        send_result = final_state.get("send_result")
+        send_succeeded = (
+            send_result.get("success", False)
+            if isinstance(send_result, dict)
+            else bool(send_result and send_result.success)
+        )
+        message = f"Application {action.action}d successfully"
+        if action.action in {"approve", "edit"} and send_result and not send_succeeded:
+            message = (
+                send_result.get("error_message")
+                if isinstance(send_result, dict)
+                else send_result.error_message
+            ) or "Gmail could not send this email. Please reconnect Gmail and retry."
+
         return ApprovalResponse(
             thread_id=thread_id,
             action_taken=action.action,
             status=final_state.get("current_stage", "unknown"),
-            message=f"Application {action.action}d successfully",
-            send_result=final_state.get("send_result")
+            message=message,
+            send_result=send_result,
         )
     
     except HTTPException:
@@ -469,6 +546,13 @@ async def approve_application(
             status_code=500,
             detail=f"Failed to process approval: {str(e)}"
         )
+
+
+async def _get_sender_email(db: AsyncSession, user_id: int) -> Optional[str]:
+    result = await db.execute(
+        select(GmailAccountModel.email).where(GmailAccountModel.user_id == user_id)
+    )
+    return result.scalar_one_or_none()
 
 
 @router.get("", response_model=list)

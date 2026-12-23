@@ -13,13 +13,11 @@ services:
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
       - GOOGLE_API_KEY=${GOOGLE_API_KEY}
       
-      # Email Configuration
-      - SMTP_HOST=${SMTP_HOST:-smtp.gmail.com}
-      - SMTP_PORT=${SMTP_PORT:-587}
-      - SMTP_USERNAME=${SMTP_USERNAME}
-      - SMTP_APP_PASSWORD=${SMTP_APP_PASSWORD}
-      - FROM_EMAIL=${FROM_EMAIL}
-      - FROM_NAME=${FROM_NAME}
+      # Per-user Gmail OAuth
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - GOOGLE_REDIRECT_URI=${GOOGLE_REDIRECT_URI:-http://localhost:3000/oauth/gmail}
+      - TOKEN_ENCRYPTION_KEY=${TOKEN_ENCRYPTION_KEY}
       
       # Safety Settings
       - DRY_RUN=${DRY_RUN:-true}
@@ -35,7 +33,6 @@ services:
       # Persist data
       - ./data:/app/data
       - ./logs:/app/logs
-      - ./credentials:/app/credentials
       # Persist databases
       - ./applyer.db:/app/applyer.db
       - ./checkpoints.db:/app/checkpoints.db

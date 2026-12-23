@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db import (
+    ProfileEmailConflictError,
     create_or_update_profile,
     get_active_profile,
     get_db,
@@ -104,6 +105,9 @@ async def upload_resume(
             message="Resume uploaded and parsed successfully"
         )
     
+    except ProfileEmailConflictError as e:
+        file_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=409, detail=str(e)) from e
     except Exception as e:
         api_logger.error(f"Resume upload failed: {e}", exc_info=True)
         raise HTTPException(

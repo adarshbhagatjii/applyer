@@ -10,7 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import apply_router, auth_router, health_router, profile_router
+from app.api import apply_router, auth_router, email_router, health_router, profile_router
 from app.config import settings
 from app.db import close_db, init_db
 from app.graph import get_application_graph, shutdown_graph
@@ -197,6 +197,7 @@ app.include_router(health_router)
 app.include_router(profile_router)
 app.include_router(apply_router)
 app.include_router(auth_router)
+app.include_router(email_router)
 
 
 # Root endpoint

@@ -5,6 +5,7 @@ SQLAlchemy models, session management, and CRUD operations.
 """
 
 from .crud import (
+    ProfileEmailConflictError,
     check_duplicate_application,
     check_rate_limit,
     create_application,
@@ -52,6 +53,7 @@ __all__ = [
     "init_db",
     "close_db",
     # CRUD
+    "ProfileEmailConflictError",
     "create_or_update_profile",
     "get_profile_by_email",
     "get_active_profile",

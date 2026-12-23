@@ -34,6 +34,7 @@ def get_engine() -> AsyncEngine:
     if _engine is None:
         engine_options = {
             "echo": settings.debug,
+            "hide_parameters": True,
         }
         if not settings.database_url.startswith("sqlite"):
             engine_options.update({

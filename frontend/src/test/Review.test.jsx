@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { http, HttpResponse } from 'msw'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeAll, afterAll, afterEach, describe, expect, it } from 'vitest'
 import Review from '../pages/Review'
@@ -32,7 +33,7 @@ describe('Review approval flow', () => {
     await user.type(subject, 'Edited subject')
     await user.click(screen.getByRole('button', { name: 'Approve & Send' }))
     expect(await screen.findByText('Confirm approval')).toBeInTheDocument()
-    expect(screen.getByText('DRY RUN — email will be logged')).toBeInTheDocument()
+    expect(screen.getByText('DRY RUN — no email will be sent')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(screen.queryByText('Confirm approval')).toBeNull())
   })
@@ -46,5 +47,19 @@ describe('Review approval flow', () => {
     await user.type(feedback, 'Role is not a fit')
     await user.click(screen.getByRole('button', { name: 'Reject application' }))
     await waitFor(() => expect(screen.queryByText('Reject application')).toBeNull())
+  })
+
+  it('disables live approval until Gmail is connected', async () => {
+    server.use(
+      http.get('http://localhost:8000/health/detailed', () =>
+        HttpResponse.json({ status: 'ok', configuration: { dry_run: false } }),
+      ),
+      http.get('http://localhost:8000/email/status', () =>
+        HttpResponse.json({ connected: false, email: null }),
+      ),
+    )
+    renderReview()
+    const approveButton = await screen.findByRole('button', { name: 'Approve & Send' })
+    await waitFor(() => expect(approveButton).toBeDisabled())
   })
 })

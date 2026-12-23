@@ -84,7 +84,7 @@ def test_validate_email_config():
     
     assert "valid" in validation
     assert "method" in validation
-    assert validation["method"] in ["smtp", "gmail_api"]
+    assert validation["method"] in ["dry_run", "gmail_user"]
     assert "dry_run" in validation
 
 

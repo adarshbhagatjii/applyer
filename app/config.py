@@ -8,6 +8,7 @@ Never hardcode credentials or sensitive values.
 from pathlib import Path
 from typing import Literal, Optional
 
+from cryptography.fernet import Fernet
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -80,6 +81,16 @@ class Settings(BaseSettings):
     )
 
     # Google/Gemini
+    google_client_id: Optional[str] = Field(default=None, description="Google OAuth client ID")
+    google_client_secret: Optional[str] = Field(default=None, description="Google OAuth client secret")
+    google_redirect_uri: str = Field(
+        default="http://localhost:3000/oauth/gmail",
+        description="Google OAuth redirect URI",
+    )
+    token_encryption_key: Optional[str] = Field(
+        default=None,
+        description="Fernet key used to encrypt stored OAuth refresh tokens",
+    )
     google_api_key: Optional[str] = Field(default=None, description="Google API key")
     google_model: str = Field(default="gemini-pro", description="Google text model")
     google_vision_model: str = Field(
@@ -122,31 +133,6 @@ class Settings(BaseSettings):
     groq_tpm: int = Field(default=8000, ge=1, description="Groq tokens per minute")
     groq_rpd: int = Field(default=100, ge=1, description="Groq requests per day")
     groq_tpd: int = Field(default=200000, ge=1, description="Groq tokens per day")
-
-    # ----- Email Configuration -----
-    smtp_host: str = Field(default="smtp.gmail.com", description="SMTP host")
-    smtp_port: int = Field(default=587, description="SMTP port")
-    smtp_username: Optional[str] = Field(default=None, description="SMTP username")
-    smtp_app_password: Optional[str] = Field(
-        default=None,
-        description="SMTP app password (NOT real password)"
-    )
-    from_email: Optional[str] = Field(default=None, description="From email address")
-    from_name: str = Field(default="Job Applicant", description="From name")
-
-    # Gmail API (OAuth alternative)
-    use_gmail_api: bool = Field(
-        default=False,
-        description="Use Gmail API instead of SMTP"
-    )
-    gmail_credentials_path: Path = Field(
-        default=Path("credentials/gmail_credentials.json"),
-        description="Gmail OAuth credentials path"
-    )
-    gmail_token_path: Path = Field(
-        default=Path("credentials/gmail_token.json"),
-        description="Gmail OAuth token path"
-    )
 
     # ----- Safety Settings -----
     dry_run: bool = Field(
@@ -281,24 +267,18 @@ class Settings(BaseSettings):
         Raises:
             ValueError: If required email settings are missing.
         """
-        if not self.use_gmail_api:
-            # SMTP validation
-            if not self.smtp_username:
-                raise ValueError("SMTP_USERNAME is required when not using Gmail API")
-            if not self.smtp_app_password:
-                raise ValueError(
-                    "SMTP_APP_PASSWORD is required. "
-                    "Use a Google App Password, NOT your real Gmail password. "
-                    "See .env.example for instructions."
-                )
-            if not self.from_email:
-                raise ValueError("FROM_EMAIL is required")
-        else:
-            # Gmail API validation
-            if not self.gmail_credentials_path.exists():
-                raise ValueError(
-                    f"Gmail credentials file not found: {self.gmail_credentials_path}"
-                )
+        if self.dry_run:
+            return
+        if not self.google_client_id:
+            raise ValueError("GOOGLE_CLIENT_ID is required for live email sending")
+        if not self.google_client_secret:
+            raise ValueError("GOOGLE_CLIENT_SECRET is required for live email sending")
+        if not self.token_encryption_key:
+            raise ValueError("TOKEN_ENCRYPTION_KEY is required for live email sending")
+        try:
+            Fernet(self.token_encryption_key.encode())
+        except (ValueError, TypeError) as error:
+            raise ValueError("TOKEN_ENCRYPTION_KEY must be a valid Fernet key") from error
 
     @property
     def max_resume_size_bytes(self) -> int:

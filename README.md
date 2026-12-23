@@ -9,7 +9,7 @@ AI Job Applier is a full-stack, human-in-the-loop job application assistant. It 
 - generate personalized application emails;
 - evaluate and improve drafts;
 - pause for approve, edit, or reject decisions; and
-- optionally send approved emails through SMTP or Gmail API.
+- send approved emails through each user's connected Gmail account.
 
 The system is designed for supervised use. Dry-run and manual approval are enabled by default.
 
@@ -38,6 +38,7 @@ The system is designed for supervised use. Dry-run and manual approval are enabl
 
 - Account signup, login, logout, and bearer-token authentication
 - Protected dashboard, profile, application, and history pages
+- Per-user Gmail connection and disconnect controls
 - User-scoped profiles and application records
 - PDF resume upload and structured profile parsing
 - Job posting input by pasted text or uploaded image
@@ -62,7 +63,7 @@ The system is designed for supervised use. Dry-run and manual approval are enabl
 | Agent Workflow | LangChain, LangGraph |
 | LLM Providers | OpenAI, Anthropic, Google Gemini, Groq |
 | Resume and OCR | PyPDF, Pillow, RapidOCR |
-| Email | SMTP, Gmail API |
+| Email | Per-user Gmail OAuth and Gmail API |
 | Frontend | React 18, JavaScript/TypeScript, Vite |
 | Frontend State | React Router, TanStack Query, React Hook Form, Zod |
 | UI | Tailwind CSS, Lucide icons |
@@ -86,7 +87,7 @@ flowchart TD
     I -->|Edit| J
     I -->|Reject| K[Mark application rejected]
     J -->|Dry run| L[Log but do not send]
-    J -->|Live mode| M[Send through SMTP or Gmail]
+    J -->|Live mode| M[Send through the user's Gmail]
     L --> N[Save result and history]
     M --> N
 ```
@@ -102,6 +103,7 @@ The React application includes:
 - Application review
 - Application history
 - Profile management
+- Gmail OAuth callback
 
 The FastAPI service includes:
 
@@ -117,7 +119,7 @@ The FastAPI service includes:
 - Node.js 20 or newer
 - npm
 - An API key for at least one supported LLM provider
-- A Gmail App Password or Gmail OAuth credentials for live email sending
+- Google OAuth web client credentials for live email sending
 
 The backend can run without email credentials in dry-run mode, but LLM configuration is required for normal job processing.
 
@@ -277,30 +279,34 @@ GROQ_API_KEY=gsk-...
 
 Provider, model, vision model, and temperature settings are also configurable in `.env`.
 
-### Email Through SMTP
+### Per-user Gmail OAuth
 
-For Gmail, enable 2-Step Verification and create a Google App Password:
+Live application emails are sent only from the Gmail account connected by the
+authenticated user. The server does not fall back to SMTP or a shared Gmail
+credential. In Google Cloud:
+
+1. Create a project and enable the Gmail API.
+2. Configure the OAuth consent screen and add test users while the app is in
+   testing.
+3. Create an OAuth client ID of type **Web application**.
+4. Add `http://localhost:3000/oauth/gmail` as an authorized redirect URI.
+5. Request only `openid`, `https://www.googleapis.com/auth/userinfo.email`,
+   and `https://www.googleapis.com/auth/gmail.send`.
+6. Put the client ID and secret in `.env`, use the redirect URI above, and
+   generate a Fernet key for refresh-token encryption:
 
 ```dotenv
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USERNAME=you@gmail.com
-SMTP_APP_PASSWORD=your-16-character-app-password
-FROM_EMAIL=you@gmail.com
-FROM_NAME=Your Name
+GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your-client-secret
+GOOGLE_REDIRECT_URI=http://localhost:3000/oauth/gmail
+TOKEN_ENCRYPTION_KEY=your-generated-fernet-key
 ```
 
-Do not use the account's normal password.
-
-### Email Through Gmail API
-
-```dotenv
-USE_GMAIL_API=true
-GMAIL_CREDENTIALS_PATH=credentials/gmail_credentials.json
-GMAIL_TOKEN_PATH=credentials/gmail_token.json
-```
-
-Place OAuth credential files in `credentials/`.
+Generate the key with
+`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+Keep this key stable and private; changing it makes stored Gmail connections
+unreadable. Sign in, open **Profile**, and select **Connect Gmail**. Users must
+connect Gmail before live-mode approval.
 
 ### Safety and Workflow
 
@@ -344,6 +350,9 @@ Save the returned `access_token`. Protected API requests use:
 ```text
 Authorization: Bearer <access_token>
 ```
+
+In the React app, sign in, open **Profile**, and connect the Gmail account
+that should send approved applications.
 
 ### 2. Upload a Resume
 
@@ -438,6 +447,10 @@ curl "http://localhost:8000/apply?limit=20&offset=0" \
 | Upload resume | POST | `/profile/resume` | Bearer |
 | Get profile | GET | `/profile` | Bearer |
 | Update profile | PUT | `/profile` | Bearer |
+| Connect Gmail | POST | `/email/connect` | Bearer |
+| Complete Gmail OAuth | POST | `/email/callback` | Bearer |
+| Gmail connection status | GET | `/email/status` | Bearer |
+| Disconnect Gmail | DELETE | `/email/disconnect` | Bearer |
 | Start text workflow | POST | `/apply/text` | Bearer |
 | Start image workflow | POST | `/apply/image` | Bearer |
 | Get application status | GET | `/apply/{thread_id}` | Bearer |
@@ -582,11 +595,11 @@ Confirm `LLM_PROVIDER` and the matching API key:
 - Anthropic: `ANTHROPIC_API_KEY`
 - Google: `GOOGLE_API_KEY`
 
-### SMTP authentication failed
+### Gmail connection or sending failed
 
-- Verify 2-Step Verification is enabled
-- Use a Google App Password, not the normal account password
-- Confirm `SMTP_USERNAME`, `FROM_EMAIL`, and `SMTP_APP_PASSWORD`
+- Confirm the Google OAuth client ID, secret, redirect URI, and Fernet key.
+- Ensure the OAuth consent screen includes the account as a test user.
+- Reconnect Gmail if Google revoked the grant.
 
 ### Frontend cannot reach the backend
 

@@ -17,12 +17,14 @@ import ProgressSteps from '../components/apply/ProgressSteps'
 import { getApiErrorMessage, getSuggestedAction } from '../lib/errors'
 import { notifyError, notifySuccess } from '../lib/notifications'
 import { toArray } from '../lib/utils'
+import { useGmailStatus } from '../hooks/useGmail'
 
 export default function Review() {
   const { threadId } = useParams()
   const application = useApplication(threadId)
   const approval = useApprove()
   const detailedHealth = useDetailedHealth()
+  const gmailStatus = useGmailStatus()
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
   const [originalSubject, setOriginalSubject] = useState('')
@@ -51,6 +53,8 @@ export default function Review() {
   const edited = subject !== originalSubject || body !== originalBody
   const emails = toArray(job?.hr_emails)
   const isDryRun = detailedHealth.data?.configuration?.dry_run === true
+  const gmailConnected = gmailStatus.data?.connected === true
+  const canApprove = data?.can_approve && (isDryRun || gmailConnected)
 
   const resetDraft = () => {
     setSubject(originalSubject)
@@ -64,7 +68,11 @@ export default function Review() {
         onSuccess: (result) => {
           setSendDialog(false)
           setRejectDialog(false)
-          notifySuccess(result?.message || 'Action submitted successfully.')
+          if (result?.status === 'failed') {
+            notifyError(result.message || 'Gmail could not send this email.')
+          } else {
+            notifySuccess(result?.message || 'Action submitted successfully.')
+          }
           application.refetch()
         },
         onError: (error) => notifyError(getApiErrorMessage(error)),
@@ -210,7 +218,11 @@ export default function Review() {
         <div className="mx-auto flex max-w-6xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
             <ShieldCheck size={15} className="text-mint-500" />
-            Emails are never sent without your approval.
+            {gmailConnected
+              ? `Sender: ${gmailStatus.data.email}${isDryRun ? ' (DRY RUN — no email sent)' : ' (sent only after approval)'}`
+              : isDryRun
+                ? 'Dry run is enabled — no email will be sent. Connect Gmail before live mode.'
+                : 'Connect Gmail before approving a live email.'}
           </p>
           <div className="flex justify-end gap-2">
             <Button
@@ -221,11 +233,11 @@ export default function Review() {
               Reject
             </Button>
             <Button
-              disabled={!data?.can_approve || approval.isPending}
+              disabled={!canApprove || approval.isPending}
               isLoading={approval.isPending}
               onClick={() => setSendDialog(true)}
             >
-              Approve & Send
+              {status === 'failed' ? 'Retry Send' : 'Approve & Send'}
             </Button>
           </div>
         </div>
@@ -240,7 +252,8 @@ export default function Review() {
         <dl className="space-y-3 rounded-2xl bg-slate-50 p-4 text-sm dark:bg-white/5">
           <div><dt className="text-xs text-slate-400">Recipient</dt><dd className="mt-1 font-bold">{emails.join(', ') || 'No recipient found'}</dd></div>
           <div><dt className="text-xs text-slate-400">Subject</dt><dd className="mt-1 font-bold">{subject || 'No subject'}</dd></div>
-          <div><dt className="text-xs text-slate-400">Delivery mode</dt><dd className="mt-1 font-bold">{isDryRun ? 'DRY RUN — email will be logged' : 'LIVE — email may be sent'}</dd></div>
+          <div><dt className="text-xs text-slate-400">Sender</dt><dd className="mt-1 font-bold">{gmailStatus.data?.email || 'Connect Gmail to choose a sender'}</dd></div>
+          <div><dt className="text-xs text-slate-400">Delivery mode</dt><dd className="mt-1 font-bold">{isDryRun ? 'DRY RUN — no email will be sent' : 'LIVE — email will be sent after approval'}</dd></div>
         </dl>
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setSendDialog(false)}>Cancel</Button>

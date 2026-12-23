@@ -4,6 +4,7 @@ import { useProfile, useUpdateProfile, useUploadResume } from '../hooks/useProfi
 import ResumeUpload from '../components/profile/ResumeUpload'
 import ProfileViewer from '../components/profile/ProfileViewer'
 import ProfileSection from '../components/profile/ProfileSection'
+import GmailConnection from '../components/profile/GmailConnection'
 import TagEditor from '../components/profile/TagEditor'
 import Button from '../components/ui/Button'
 import Card from '../components/ui/Card'
@@ -114,7 +115,12 @@ export default function Profile() {
 
   if (profileQuery.isError) {
     if (profileQuery.error?.status === 404) {
-      return <ResumeUpload onUpload={handleUpload} isUploading={uploadResume.isPending} />
+      return (
+        <div className="space-y-5">
+          <GmailConnection />
+          <ResumeUpload onUpload={handleUpload} isUploading={uploadResume.isPending} />
+        </div>
+      )
     }
     return (
       <EmptyState
@@ -184,6 +190,8 @@ export default function Profile() {
           Review your parsed profile carefully. Emails are generated only from this data.
         </p>
       </Card>
+
+      <GmailConnection />
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <div className="space-y-5">
