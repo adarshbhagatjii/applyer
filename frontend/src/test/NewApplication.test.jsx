@@ -27,6 +27,7 @@ describe('New Application validation', () => {
     const user = userEvent.setup()
     renderPage()
     await screen.findByText('Paste a job posting')
+    expect(screen.getByRole('checkbox', { name: /share this job in explore/i })).toBeChecked()
     await user.type(screen.getByLabelText('Job posting'), 'Too short')
     await user.click(screen.getByRole('button', { name: 'Analyze application' }))
     await waitFor(() =>
@@ -63,5 +64,27 @@ describe('New Application validation', () => {
     await waitFor(() =>
       expect(screen.queryByText('Uploading and analyzing screenshot')).not.toBeInTheDocument(),
     )
+  })
+
+  it('sends the unchecked Explore-sharing preference with a text submission', async () => {
+    const user = userEvent.setup()
+    let submittedBody
+    server.use(
+      http.post('http://localhost:8000/apply/text', async ({ request }) => {
+        submittedBody = await request.json()
+        return HttpResponse.json({ thread_id: 'private-thread' })
+      }),
+    )
+    renderPage()
+
+    await screen.findByText('Paste a job posting')
+    await user.type(
+      screen.getByLabelText('Job posting'),
+      'Senior frontend engineer at Northstar Labs. Build accessible React applications.',
+    )
+    await user.click(screen.getByRole('checkbox', { name: /share this job in explore/i }))
+    await user.click(screen.getByRole('button', { name: 'Analyze application' }))
+
+    await waitFor(() => expect(submittedBody?.share_to_explore).toBe(false))
   })
 })

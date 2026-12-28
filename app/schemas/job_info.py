@@ -40,6 +40,10 @@ class JobInfo(BaseModel):
         default=None,
         description="Job location (city, state, country, or 'Remote')"
     )
+    work_mode: Optional[str] = Field(
+        default=None,
+        description="Work arrangement, such as remote, hybrid, or on-site"
+    )
     
     # Job Description
     job_description: str = Field(
@@ -53,6 +57,14 @@ class JobInfo(BaseModel):
     preferred_skills: list[str] = Field(
         default_factory=list,
         description="Preferred or nice-to-have skills"
+    )
+    requirements: Optional[list[str]] = Field(
+        default=None,
+        description="Job requirements stated in the posting"
+    )
+    responsibilities: Optional[list[str]] = Field(
+        default=None,
+        description="Responsibilities stated in the posting"
     )
     experience_required: Optional[str] = Field(
         default=None,
@@ -85,6 +97,10 @@ class JobInfo(BaseModel):
     job_type: Optional[str] = Field(
         default=None,
         description="Employment type (e.g., 'Full-time', 'Contract', 'Internship')"
+    )
+    apply_link: Optional[str] = Field(
+        default=None,
+        description="Application URL explicitly present in the posting"
     )
     
     # Extraction Quality
@@ -144,12 +160,12 @@ class JobInfo(BaseModel):
         return len(self.hr_emails) > 0
     
     def is_complete(self) -> bool:
-        """Check if all critical fields are present."""
+        """Check if the posting has enough details to identify and apply."""
         return (
             self.job_title
             and self.company
             and self.job_description
-            and self.has_valid_contact()
+            and (self.has_valid_contact() or bool(self.apply_link))
         )
     
     def get_primary_email(self) -> Optional[EmailStr]:

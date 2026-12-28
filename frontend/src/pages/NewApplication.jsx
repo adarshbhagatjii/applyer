@@ -122,9 +122,9 @@ export default function NewApplication() {
       {tab === 'text' ? (
         <TextApplicationForm
           isSubmitting={textMutation.isPending}
-          onSubmit={({ text }) =>
+          onSubmit={({ text, shareToExplore }) =>
             textMutation.mutate(
-              { text },
+              { text, shareToExplore },
               { onSuccess: succeed, onError: fail },
             )
           }
@@ -132,9 +132,9 @@ export default function NewApplication() {
       ) : (
         <ImageApplicationForm
           isSubmitting={imageMutation.isPending}
-          onSubmit={({ file }) =>
+          onSubmit={({ file, shareToExplore }) =>
             imageMutation.mutate(
-              { file },
+              { file, shareToExplore },
               { onSuccess: succeed, onError: fail },
             )
           }

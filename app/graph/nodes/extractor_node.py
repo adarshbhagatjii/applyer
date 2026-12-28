@@ -27,6 +27,11 @@ async def extractor_node(state: ApplicationState) -> ApplicationState:
     state["current_stage"] = "extracting"
     
     try:
+        if state.get("skip_extraction") and state.get("extracted_job"):
+            state["current_stage"] = "validating"
+            state["next_stage"] = "validating"
+            return state
+
         cached_job = None
         cache_key = state.get("free_cache_key")
         if settings.free_llm and cache_key:

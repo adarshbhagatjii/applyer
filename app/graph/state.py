@@ -45,6 +45,9 @@ class ApplicationState(TypedDict, total=False):
     # ===== Extraction Stage =====
     extracted_job: Optional[JobInfo]
     """Extracted job information"""
+
+    skip_extraction: bool
+    """Whether an existing job record should bypass extraction"""
     
     extraction_warnings: list[str]
     """Non-critical extraction warnings"""
@@ -191,6 +194,7 @@ def create_initial_state(
         
         # Extraction
         extracted_job=None,
+        skip_extraction=False,
         extraction_warnings=[],
         
         # Validation

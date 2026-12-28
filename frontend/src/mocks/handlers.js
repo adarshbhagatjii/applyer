@@ -50,6 +50,27 @@ const application = {
   sender_email: 'ada@gmail.com',
 }
 
+const sharedJob = {
+  id: 1,
+  title: 'Senior Frontend Engineer',
+  company: 'Northstar Labs',
+  location: 'Remote',
+  work_mode: 'remote',
+  employment_type: 'Full-time',
+  experience: '5+ years',
+  salary: null,
+  skills: ['React', 'Accessibility', 'JavaScript'],
+  requirements: ['Experience building accessible interfaces'],
+  responsibilities: ['Build user interfaces'],
+  description: 'Build accessible, polished user interfaces.',
+  recipient_email: 'hiring@northstar.example',
+  apply_link: null,
+  deadline: null,
+  status: 'active',
+  created_at: new Date().toISOString(),
+  applied: false,
+}
+
 export const handlers = [
   http.get(`${baseUrl}/health`, () =>
     HttpResponse.json({
@@ -75,6 +96,21 @@ export const handlers = [
     }),
   ),
   http.get(`${baseUrl}/profile`, () => HttpResponse.json({ profile })),
+  http.get(`${baseUrl}/explore`, () =>
+    HttpResponse.json({ jobs: [sharedJob], total: 1, limit: 12, offset: 0 }),
+  ),
+  http.get(`${baseUrl}/explore/1`, () => HttpResponse.json(sharedJob)),
+  http.post(`${baseUrl}/explore/1/apply`, () =>
+    HttpResponse.json({
+      thread_id: 'demo-thread',
+      status: 'awaiting_approval',
+      message: 'Application workflow started',
+      applied: true,
+    }),
+  ),
+  http.post(`${baseUrl}/explore/1/report`, () =>
+    HttpResponse.json({ reported: true, reports: 1, status: 'active' }),
+  ),
   http.get(`${baseUrl}/email/status`, () =>
     HttpResponse.json({ connected: true, email: 'ada@gmail.com' }),
   ),

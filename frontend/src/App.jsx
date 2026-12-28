@@ -9,6 +9,8 @@ import Landing from './pages/Landing'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
 import GmailOAuthCallback from './pages/GmailOAuthCallback'
+import Explore from './pages/Explore'
+import ExploreDetail from './pages/ExploreDetail'
 import ProtectedRoute from './components/layout/ProtectedRoute'
 
 export default function App() {
@@ -20,6 +22,8 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>
         <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/explore" element={<Explore />} />
+        <Route path="/explore/:jobId" element={<ExploreDetail />} />
         <Route path="/apply/new" element={<NewApplication />} />
         <Route path="/apply/:threadId" element={<Review />} />
         <Route path="/history" element={<History />} />

@@ -19,6 +19,11 @@ async def input_router_node(state: ApplicationState) -> ApplicationState:
         Updated state with routing decision.
     """
     graph_logger.info("Routing input", input_type=state.get("input_type"))
+
+    if state.get("skip_extraction") and state.get("extracted_job"):
+        state["current_stage"] = "routing"
+        state["next_stage"] = "validating"
+        return state
     
     # Validate input
     has_text = bool(state.get("raw_text"))

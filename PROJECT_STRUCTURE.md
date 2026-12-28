@@ -18,6 +18,7 @@ applyer/
 │   │   ├── __init__.py
 │   │   ├── routes_profile.py      # Profile/resume endpoints
 │   │   ├── routes_apply.py        # Application workflow endpoints
+│   │   ├── routes_explore.py      # Shared job board endpoints
 │   │   └── routes_health.py       # Health check
 │   │
 │   ├── schemas/                   # Pydantic models (Stage 2)
@@ -31,6 +32,7 @@ applyer/
 │   ├── db/                        # Database layer (Stage 2)
 │   │   ├── __init__.py
 │   │   ├── models.py             # SQLAlchemy models
+│   │   ├── shared_jobs.py        # Safe shared-job persistence
 │   │   ├── session.py            # DB session management
 │   │   └── crud.py               # CRUD operations
 │   │
@@ -80,6 +82,7 @@ applyer/
 │       └── logging.py            # Logging configuration (Stage 2)
 │
 ├── tests/                         # Test suite (Stage 7)
+│   ├── test_explore.py            # Shared job persistence tests
 │   ├── __init__.py
 │   ├── test_extractor.py
 │   ├── test_validator.py

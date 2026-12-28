@@ -10,13 +10,14 @@ import { notifyError } from '../../lib/notifications'
 
 const schema = z.object({
   text: z.string().trim().min(20, 'Paste at least 20 characters from the job posting.'),
+  shareToExplore: z.boolean().default(true),
 })
 
 export default function TextApplicationForm({ onSubmit, isSubmitting }) {
   const [showExample, setShowExample] = useState(false)
   const { register, handleSubmit, setValue, watch, formState: { errors } } = useForm({
     resolver: zodResolver(schema),
-    defaultValues: { text: '' },
+    defaultValues: { text: '', shareToExplore: true },
   })
   const text = watch('text')
 
@@ -77,6 +78,22 @@ export default function TextApplicationForm({ onSubmit, isSubmitting }) {
           )}
           <span className="text-xs text-slate-400">{text?.length ?? 0} characters</span>
         </div>
+
+        <label className="mt-4 flex items-start gap-3 text-sm text-slate-600 dark:text-slate-300">
+          <input
+            type="checkbox"
+            {...register('shareToExplore')}
+            className="mt-0.5 h-4 w-4 accent-ink-900"
+          />
+          <span>
+            <span className="font-semibold text-ink-900 dark:text-white">
+              Share this job in Explore
+            </span>
+            <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+              Only cleaned job details are shared. Your profile, notes, screenshot, and application stay private.
+            </span>
+          </span>
+        </label>
 
         <div className="mt-5 flex justify-end">
           <Button type="submit" isLoading={isSubmitting}>Analyze application</Button>

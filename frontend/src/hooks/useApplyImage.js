@@ -3,6 +3,7 @@ import { applyWithImage } from '../api/applications'
 
 export function useApplyImage() {
   return useMutation({
-    mutationFn: ({ file, userNotes }) => applyWithImage(file, userNotes),
+    mutationFn: ({ file, userNotes, shareToExplore }) =>
+      applyWithImage(file, userNotes, shareToExplore),
   })
 }

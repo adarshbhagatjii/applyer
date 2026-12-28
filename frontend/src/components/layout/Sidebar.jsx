@@ -1,10 +1,11 @@
-import { BriefcaseBusiness, History, LayoutDashboard, LogOut, Plus, UserRound, X } from 'lucide-react'
+import { BriefcaseBusiness, Compass, History, LayoutDashboard, LogOut, Plus, UserRound, X } from 'lucide-react'
 import PropTypes from 'prop-types'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/auth-context'
 
 const navigation = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/explore', label: 'Explore', icon: Compass },
   { to: '/apply/new', label: 'New Application', icon: Plus },
   { to: '/history', label: 'History', icon: History },
   { to: '/profile', label: 'Profile', icon: UserRound },

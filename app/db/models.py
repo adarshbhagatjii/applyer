@@ -9,7 +9,9 @@ from typing import Optional
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
+    ForeignKey,
     Float,
     Integer,
     String,
@@ -304,3 +306,82 @@ class RateLimitModel(Base):
             f"<RateLimit(user='{self.user_email}', date='{self.date.date()}', "
             f"count={self.email_count})>"
         )
+
+
+class SharedJobModel(Base):
+    __tablename__ = "shared_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active', 'hidden', 'expired')",
+            name="ck_shared_job_status",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    posted_by_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, nullable=False, index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    company: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    location: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    work_mode: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    employment_type: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    experience: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    salary: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    skills: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    requirements: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    responsibilities: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    recipient_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    apply_link: Mapped[Optional[str]] = mapped_column(String(2048), nullable=True)
+    deadline: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), default="active", nullable=False, index=True
+    )
+
+
+class SharedJobReportModel(Base):
+    __tablename__ = "shared_job_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shared_job_id: Mapped[int] = mapped_column(
+        ForeignKey("shared_jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, nullable=False
+    )
+    __table_args__ = (
+        UniqueConstraint("shared_job_id", "user_id", name="uq_shared_job_report_user"),
+    )
+
+
+class SharedJobApplicationModel(Base):
+    __tablename__ = "shared_job_applications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shared_job_id: Mapped[int] = mapped_column(
+        ForeignKey("shared_jobs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    workflow_thread_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, nullable=False
+    )
+    __table_args__ = (
+        UniqueConstraint(
+            "shared_job_id", "user_id", name="uq_shared_job_application_user"
+        ),
+    )

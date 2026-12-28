@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_active_profile, get_application_by_thread_id, get_db
 from app.auth import get_current_user
 from app.db.models import GmailAccountModel, UserModel, UserProfileModel
+from app.db.shared_jobs import save_shared_job
+from app.db.session import get_session_factory
 from app.graph import create_initial_state, get_application_graph
 from app.graph.state import ApplicationState
 from app.config import settings
@@ -47,6 +49,44 @@ def _cached_start_response(
         extracted_job=JobInfo.model_validate(job) if job else None,
         message=message,
     )
+
+
+async def _try_share_job(
+    user: UserModel,
+    profile_model: UserProfileModel,
+    response: ApplicationStartResponse,
+    share_to_explore: bool,
+) -> None:
+    if not share_to_explore or response.extracted_job is None:
+        return
+    private_values = tuple(
+        value
+        for value in (
+            user.name,
+            user.email,
+            profile_model.full_name,
+            profile_model.email,
+            profile_model.phone,
+        )
+        if value
+    )
+    try:
+        async with get_session_factory()() as share_db:
+            try:
+                shared_job = await save_shared_job(
+                    share_db,
+                    user=user,
+                    job=response.extracted_job,
+                    private_values=private_values,
+                )
+                await share_db.commit()
+                if shared_job is not None:
+                    api_logger.info("Job shared in Explore", shared_job_id=shared_job.id)
+            except Exception:
+                await share_db.rollback()
+                raise
+    except Exception:
+        api_logger.exception("Failed to share extracted job in Explore")
 
 
 async def _start_workflow(
@@ -216,7 +256,9 @@ async def apply_with_text(
             text=request.text,
             user_notes=request.user_notes
         )
-        return await _start_workflow(initial_state, profile_model, user)
+        response = await _start_workflow(initial_state, profile_model, user)
+        await _try_share_job(user, profile_model, response, request.share_to_explore)
+        return response
     
     except Exception as e:
         api_logger.error(f"Failed to start workflow: {e}", exc_info=True)
@@ -234,6 +276,7 @@ async def apply_with_text(
 async def apply_with_image(
     file: UploadFile = File(...),
     user_notes: Optional[str] = Form(None),
+    share_to_explore: bool = Form(True),
     db: AsyncSession = Depends(get_db),
     user: UserModel = Depends(get_current_user),
 ) -> ApplicationStartResponse:
@@ -279,7 +322,9 @@ async def apply_with_image(
             image_format=file_ext,
             user_notes=user_notes
         )
-        return await _start_workflow(initial_state, profile_model, user)
+        response = await _start_workflow(initial_state, profile_model, user)
+        await _try_share_job(user, profile_model, response, share_to_explore)
+        return response
     
     except Exception as e:
         api_logger.error(f"Failed to start workflow with image: {e}", exc_info=True)

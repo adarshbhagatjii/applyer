@@ -57,6 +57,10 @@ class ApplyTextRequest(BaseModel):
         default=None,
         description="Optional notes from user (custom instructions)"
     )
+    share_to_explore: bool = Field(
+        default=True,
+        description="Share extracted public job details in Explore"
+    )
 
 
 class ApplyImageRequest(BaseModel):

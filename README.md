@@ -42,6 +42,8 @@ The system is designed for supervised use. Dry-run and manual approval are enabl
 - User-scoped profiles and application records
 - PDF resume upload and structured profile parsing
 - Job posting input by pasted text or uploaded image
+- Shared Explore job board with search, filters, reporting, and pagination
+- Start an application from Explore using only the signed-in user's profile
 - Optional local OCR for job screenshots
 - Editable and reviewable email drafts
 - Dry-run mode for testing without sending email
@@ -100,6 +102,7 @@ The React application includes:
 - Login and signup
 - Dashboard
 - New application
+- Explore job board and job details
 - Application review
 - Application history
 - Profile management
@@ -110,6 +113,7 @@ The FastAPI service includes:
 - `/auth` for account and session operations
 - `/profile` for resume and profile operations
 - `/apply` for application workflows and history
+- `/explore` for shared job listings and applications
 - `/health` for basic and detailed service checks
 - `/docs` for interactive Swagger documentation
 
@@ -144,6 +148,19 @@ Create the backend environment file:
 ```bash
 cp .env.example .env
 ```
+
+If running FastAPI locally with the Compose PostgreSQL service, start the
+database before starting FastAPI:
+
+```bash
+docker compose up -d db
+```
+
+Compose exposes PostgreSQL on host port `5433`, so set the local backend's
+`DATABASE_URL` to
+`postgresql+asyncpg://applyer:<password>@localhost:5433/applyer`. Use the same
+password as `POSTGRES_PASSWORD` in `.env`. If PostgreSQL is installed locally,
+use its host and port instead.
 
 Set at least one provider and keep the safe defaults while testing:
 
@@ -415,7 +432,25 @@ curl -X POST http://localhost:8000/apply/image \
 
 The response contains a `thread_id`.
 
-### 4. Review or Resolve the Workflow
+The **Share this job in Explore** option is on by default for both text and
+image submissions. Only cleaned, structured job details are shared; resumes,
+profiles, user notes, screenshots, drafts, match results, and application
+status are not. Turn the option off before submitting to keep a job private.
+Repeated postings with the same normalized company, title, and application
+destination are stored once.
+
+### 4. Explore and Apply to a Shared Job
+
+Open **Explore** in the protected app navigation to search jobs and filter by
+location, work mode, or skill. Job cards do not identify the user who shared
+them. Verify the employer and job details before applying.
+
+Applying to an email-based Explore posting starts a new workflow using your
+own profile and the existing validation, duplicate checks, rate limits, dry-run,
+approval, and Gmail-sending rules. If the posting only has an employer
+application link, Explore displays that link instead of creating an email.
+
+### 5. Review or Resolve the Workflow
 
 Check status:
 
@@ -455,7 +490,7 @@ curl -X POST http://localhost:8000/apply/<thread_id>/approve \
   -d '{"action":"reject","feedback":"Not a good match"}'
 ```
 
-### 5. View History
+### 6. View History
 
 ```bash
 curl "http://localhost:8000/apply?limit=20&offset=0" \
@@ -482,6 +517,11 @@ curl "http://localhost:8000/apply?limit=20&offset=0" \
 | Get application status | GET | `/apply/{thread_id}` | Bearer |
 | Approve, edit, or reject | POST | `/apply/{thread_id}/approve` | Bearer |
 | Get application history | GET | `/apply` | Bearer |
+| List Explore jobs | GET | `/explore?search=&location=&work_mode=&skill=&limit=20&offset=0` | Bearer |
+| Get Explore job | GET | `/explore/{job_id}` | Bearer |
+| Apply to Explore job | POST | `/explore/{job_id}/apply` | Bearer |
+| Report Explore job | POST | `/explore/{job_id}/report` | Bearer |
+| Delete own Explore job | DELETE | `/explore/{job_id}` | Bearer |
 | Basic health | GET | `/health` | No |
 | Detailed health | GET | `/health/detailed` | No |
 
@@ -533,6 +573,11 @@ AUTO_SEND=false
 - **Rate limit**: Live sends are limited by `MAX_EMAILS_PER_DAY`.
 - **Duplicate detection**: Repeated applications to the same company, role, and recipient are flagged.
 - **Email validation**: Recipient syntax and optional MX checks are performed.
+- **Explore privacy**: only the cleaned job fields are published; poster identity
+  and applicant data remain private. Three distinct reports hide a job, and
+  users may delete only jobs they shared.
+- **Untrusted job content**: embedded instructions in job posts cannot override
+  workflow or agent rules. Review external employer links before opening them.
 - **Fact grounding**: Profile data is used to reduce unsupported claims in generated emails.
 
 Before enabling live sending:
@@ -644,3 +689,10 @@ Confirm `LLM_PROVIDER` and the matching API key:
 ### Health state is degraded
 
 Check `/health/detailed` to identify database, LLM, or email configuration problems. Inspect `logs/applyer.log` for backend errors.
+
+### Backend fails with `ConnectionRefusedError` during startup
+
+The PostgreSQL server is not running or `DATABASE_URL` points to the wrong
+host/port. Start PostgreSQL before Uvicorn; with the Compose database and a
+local backend, run `docker compose up -d db` and use host port `5433` in
+`DATABASE_URL`. Restart Uvicorn after correcting the setting.
