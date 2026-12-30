@@ -1,3 +1,4 @@
+from dataclasses import replace
 from io import BytesIO
 from unittest.mock import AsyncMock
 
@@ -6,6 +7,7 @@ from PIL import Image
 
 from app.agents import extractor as extractor_module
 from app.schemas.job_info import ExtractionResult, JobInfo
+from app.services.user_settings import current_runtime_config
 from app.utils import rapid_ocr
 
 
@@ -53,7 +55,12 @@ def test_rapid_ocr_fails_clearly_when_no_text_is_found(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_image_extraction_feeds_ocr_text_into_existing_text_flow(monkeypatch):
-    monkeypatch.setattr(extractor_module.settings, "rapid_ocr_enabled", True)
+    runtime = current_runtime_config()
+    monkeypatch.setattr(
+        extractor_module,
+        "current_runtime_config",
+        lambda: replace(runtime, rapid_ocr=True),
+    )
     ocr = AsyncMock(return_value="Company: Example Corp\njobs@example.com")
     monkeypatch.setattr(
         extractor_module,

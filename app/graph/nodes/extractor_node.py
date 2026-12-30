@@ -3,11 +3,11 @@ Extractor Node - Extract job information from text or image.
 """
 
 from app.agents.extractor import extractor_agent
-from app.config import settings
 from app.graph.state import ApplicationState
 from app.schemas.job_info import ExtractionResult, JobInfo
 from app.utils.free_mode_cache import free_mode_cache
 from app.utils.logging import graph_logger
+from app.services.user_settings import current_runtime_config
 
 
 async def extractor_node(state: ApplicationState) -> ApplicationState:
@@ -34,7 +34,7 @@ async def extractor_node(state: ApplicationState) -> ApplicationState:
 
         cached_job = None
         cache_key = state.get("free_cache_key")
-        if settings.free_llm and cache_key:
+        if state.get("free_llm") and cache_key:
             cached_job = await free_mode_cache.get_step(cache_key, "extracted_job")
 
         if cached_job is not None:
@@ -55,7 +55,7 @@ async def extractor_node(state: ApplicationState) -> ApplicationState:
         if result.success and result.job_info:
             state["extracted_job"] = result.job_info
             state["extraction_warnings"] = result.warnings
-            if settings.free_llm and cache_key:
+            if state.get("free_llm") and cache_key:
                 await free_mode_cache.save_step(
                     cache_key,
                     "extracted_job",

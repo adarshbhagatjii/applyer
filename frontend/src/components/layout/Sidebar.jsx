@@ -1,4 +1,4 @@
-import { BriefcaseBusiness, Compass, History, LayoutDashboard, LogOut, Plus, UserRound, X } from 'lucide-react'
+import { BriefcaseBusiness, Compass, History, LayoutDashboard, LogOut, Plus, Settings as SettingsIcon, UserRound, X } from 'lucide-react'
 import PropTypes from 'prop-types'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/auth-context'
@@ -9,6 +9,7 @@ const navigation = [
   { to: '/apply/new', label: 'New Application', icon: Plus },
   { to: '/history', label: 'History', icon: History },
   { to: '/profile', label: 'Profile', icon: UserRound },
+  { to: '/settings', label: 'Settings', icon: SettingsIcon },
 ]
 
 export default function Sidebar({ mobileOpen, onMobileClose }) {

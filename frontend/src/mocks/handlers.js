@@ -16,7 +16,7 @@ const profile = {
   projects: [],
 }
 
-const application = {
+export const application = {
   thread_id: 'demo-thread',
   status: 'awaiting_approval',
   job_info: {
@@ -71,6 +71,22 @@ const sharedJob = {
   applied: false,
 }
 
+const userSettings = {
+  dry_run: true,
+  free_llm: false,
+  rapid_ocr: false,
+  llm_provider: 'groq',
+  model_name: 'openai/gpt-oss-120b',
+  vision_model_name: 'qwen/qwen3.8-27b',
+  temperature: 0.2,
+  api_key_saved: false,
+  api_key_last4: null,
+  saved_api_keys: {},
+  gmail_connected: true,
+  allow_live_send: false,
+  effective_dry_run: true,
+}
+
 export const handlers = [
   http.get(`${baseUrl}/health`, () =>
     HttpResponse.json({
@@ -96,6 +112,31 @@ export const handlers = [
     }),
   ),
   http.get(`${baseUrl}/profile`, () => HttpResponse.json({ profile })),
+  http.get(`${baseUrl}/settings`, () => HttpResponse.json(userSettings)),
+  http.put(`${baseUrl}/settings`, async ({ request }) => {
+    Object.assign(userSettings, await request.json())
+    userSettings.effective_dry_run = userSettings.dry_run || !userSettings.allow_live_send
+    return HttpResponse.json(userSettings)
+  }),
+  http.put(`${baseUrl}/settings/api-key`, async ({ request }) => {
+    const { api_key: apiKey } = await request.json()
+    userSettings.api_key_saved = true
+    userSettings.api_key_last4 = apiKey.slice(-4)
+    userSettings.saved_api_keys[userSettings.llm_provider] = apiKey.slice(-4)
+    return HttpResponse.json({
+      provider: userSettings.llm_provider,
+      api_key_last4: apiKey.slice(-4),
+    })
+  }),
+  http.delete(`${baseUrl}/settings/api-key/:provider`, ({ params }) => {
+    delete userSettings.saved_api_keys[params.provider]
+    userSettings.api_key_saved = false
+    userSettings.api_key_last4 = null
+    return new HttpResponse(null, { status: 204 })
+  }),
+  http.post(`${baseUrl}/settings/test-llm`, () =>
+    HttpResponse.json({ valid: true, message: 'LLM connection successful.' }),
+  ),
   http.get(`${baseUrl}/explore`, () =>
     HttpResponse.json({ jobs: [sharedJob], total: 1, limit: 12, offset: 0 }),
   ),

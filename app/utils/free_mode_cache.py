@@ -32,6 +32,9 @@ def make_free_mode_cache_key(
     raw_text: str | None,
     image_bytes: bytes | None,
     profile_version: str,
+    provider: str = "groq",
+    model_name: str | None = None,
+    temperature: float = 0.2,
 ) -> str:
     input_digest = hashlib.sha256(
         (raw_text or "").encode("utf-8")
@@ -44,6 +47,9 @@ def make_free_mode_cache_key(
         "input_type": input_type,
         "input_digest": input_digest,
         "profile_version": profile_version,
+        "provider": provider,
+        "model_name": model_name,
+        "temperature": temperature,
     }
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")

@@ -48,7 +48,10 @@ async def create_or_update_profile(
         Created or updated profile model.
     """
     # Deactivate only profiles belonging to this user.
-    all_profiles = (await db.execute(select(UserProfileModel))).scalars().all()
+    profile_query = select(UserProfileModel)
+    if user_id is not None:
+        profile_query = profile_query.where(UserProfileModel.user_id == user_id)
+    all_profiles = (await db.execute(profile_query)).scalars().all()
     for profile_row in all_profiles:
         if user_id is None or getattr(profile_row, "user_id", None) == user_id:
             profile_row.is_active = False
@@ -164,7 +167,7 @@ async def create_application(
     Returns:
         Created application model.
     """
-    existing = await get_application_by_thread_id(db, thread_id)
+    existing = await get_application_by_thread_id(db, thread_id, user_id=user_id)
     if existing is not None:
         return existing
 
@@ -190,7 +193,8 @@ async def create_application(
 
 async def get_application_by_thread_id(
     db: AsyncSession,
-    thread_id: str
+    thread_id: str,
+    user_id: Optional[int] = None,
 ) -> Optional[ApplicationModel]:
     """
     Get application by thread ID.
@@ -203,6 +207,8 @@ async def get_application_by_thread_id(
         Application model or None.
     """
     stmt = select(ApplicationModel).where(ApplicationModel.thread_id == thread_id)
+    if user_id is not None:
+        stmt = stmt.where(ApplicationModel.user_id == user_id)
     result = await db.execute(stmt)
     return result.scalar_one_or_none()
 
@@ -211,6 +217,7 @@ async def update_application_status(
     db: AsyncSession,
     thread_id: str,
     status: str,
+    user_id: Optional[int] = None,
 ) -> None:
     """
     Update application status.
@@ -220,7 +227,7 @@ async def update_application_status(
         thread_id: Thread ID.
         status: New status.
     """
-    app = await get_application_by_thread_id(db, thread_id)
+    app = await get_application_by_thread_id(db, thread_id, user_id=user_id)
     if app:
         app.status = status
         app.updated_at = datetime.utcnow()
@@ -233,6 +240,7 @@ async def update_application_email(
     subject: str,
     body: str,
     cover_letter: Optional[str] = None,
+    user_id: Optional[int] = None,
 ) -> None:
     """
     Update application email content.
@@ -244,7 +252,7 @@ async def update_application_email(
         body: Email body.
         cover_letter: Optional cover letter.
     """
-    app = await get_application_by_thread_id(db, thread_id)
+    app = await get_application_by_thread_id(db, thread_id, user_id=user_id)
     if app:
         app.email_subject = subject
         app.email_body = body
@@ -259,6 +267,7 @@ async def update_application_evaluation(
     thread_id: str,
     evaluation: EmailEvaluation,
     iteration_count: int,
+    user_id: Optional[int] = None,
 ) -> None:
     """
     Update application evaluation.
@@ -269,7 +278,7 @@ async def update_application_evaluation(
         evaluation: Evaluation result.
         iteration_count: Current iteration count.
     """
-    app = await get_application_by_thread_id(db, thread_id)
+    app = await get_application_by_thread_id(db, thread_id, user_id=user_id)
     if app:
         app.overall_score = evaluation.overall_score
         app.evaluation_data = evaluation.model_dump(mode="json")
@@ -282,6 +291,7 @@ async def update_application_send_result(
     db: AsyncSession,
     thread_id: str,
     send_result: EmailSendResult,
+    user_id: Optional[int] = None,
 ) -> None:
     """
     Update application with send result.
@@ -291,7 +301,7 @@ async def update_application_send_result(
         thread_id: Thread ID.
         send_result: Send operation result.
     """
-    app = await get_application_by_thread_id(db, thread_id)
+    app = await get_application_by_thread_id(db, thread_id, user_id=user_id)
     if app:
         app.was_sent = send_result.success and not send_result.dry_run
         app.sent_at = send_result.sent_at if app.was_sent else None
@@ -314,6 +324,7 @@ async def update_application_approval(
     thread_id: str,
     action: str,
     feedback: Optional[str] = None,
+    user_id: Optional[int] = None,
 ) -> None:
     """
     Update application approval status.
@@ -324,7 +335,7 @@ async def update_application_approval(
         action: Approval action (approve/edit/reject).
         feedback: User feedback.
     """
-    app = await get_application_by_thread_id(db, thread_id)
+    app = await get_application_by_thread_id(db, thread_id, user_id=user_id)
     if app:
         app.user_approved = (action == "approve")
         app.approval_action = action
@@ -339,6 +350,7 @@ async def check_duplicate_application(
     company: str,
     job_title: str,
     hr_email: str,
+    user_id: Optional[int] = None,
 ) -> bool:
     """
     Check if user already applied to this job.
@@ -359,8 +371,11 @@ async def check_duplicate_application(
             ApplicationModel.company == company,
             ApplicationModel.job_title == job_title,
             ApplicationModel.hr_email == hr_email,
+            ApplicationModel.is_dry_run.is_(False),
         )
     )
+    if user_id is not None:
+        stmt = stmt.where(ApplicationModel.user_id == user_id)
     result = await db.execute(stmt)
     existing = result.scalar_one_or_none()
     return existing is not None
@@ -372,6 +387,7 @@ async def get_applications(
     status: Optional[str] = None,
     limit: int = 20,
     offset: int = 0,
+    user_id: Optional[int] = None,
 ) -> list[ApplicationModel]:
     """
     Get applications with optional filters.
@@ -387,6 +403,8 @@ async def get_applications(
         List of application models.
     """
     stmt = select(ApplicationModel)
+    if user_id is not None:
+        stmt = stmt.where(ApplicationModel.user_id == user_id)
     
     if user_email:
         stmt = stmt.where(ApplicationModel.user_email == user_email)
@@ -404,6 +422,7 @@ async def get_applications_count(
     db: AsyncSession,
     user_email: Optional[str] = None,
     status: Optional[str] = None,
+    user_id: Optional[int] = None,
 ) -> int:
     """
     Get total count of applications.
@@ -417,6 +436,8 @@ async def get_applications_count(
         Total count.
     """
     stmt = select(func.count(ApplicationModel.id))
+    if user_id is not None:
+        stmt = stmt.where(ApplicationModel.user_id == user_id)
     
     if user_email:
         stmt = stmt.where(ApplicationModel.user_email == user_email)

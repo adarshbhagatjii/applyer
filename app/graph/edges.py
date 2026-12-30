@@ -12,7 +12,7 @@ from app.utils.logging import graph_logger
 
 def route_after_validation(
     state: ApplicationState
-) -> Literal["matcher_node", "error_handler"]:
+) -> Literal["matcher_node", "free_mode_node", "error_handler"]:
     """
     Route after validation node.
     
@@ -25,6 +25,8 @@ def route_after_validation(
     if state.get("should_stop"):
         return "error_handler"
     if state.get("validation_passed"):
+        if state.get("free_llm"):
+            return "free_mode_node"
         return "matcher_node"
     
     return "error_handler"

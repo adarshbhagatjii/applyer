@@ -11,6 +11,7 @@ import Signup from './pages/Signup'
 import GmailOAuthCallback from './pages/GmailOAuthCallback'
 import Explore from './pages/Explore'
 import ExploreDetail from './pages/ExploreDetail'
+import Settings from './pages/Settings'
 import ProtectedRoute from './components/layout/ProtectedRoute'
 
 export default function App() {
@@ -28,6 +29,7 @@ export default function App() {
         <Route path="/apply/:threadId" element={<Review />} />
         <Route path="/history" element={<History />} />
         <Route path="/profile" element={<Profile />} />
+        <Route path="/settings" element={<Settings />} />
         <Route path="/oauth/gmail" element={<GmailOAuthCallback />} />
         <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

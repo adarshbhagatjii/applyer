@@ -10,8 +10,8 @@ from typing import Optional
 from langchain_core.messages import HumanMessage
 from langchain_core.prompts import ChatPromptTemplate
 
-from app.config import settings
 from app.schemas.job_info import ExtractionResult, JobInfo, JobInfoFallback
+from app.services.user_settings import current_runtime_config
 from app.tools.email_validator import extract_emails_from_text
 from app.utils.llm_factory import get_llm
 from app.utils.logging import agent_logger
@@ -62,8 +62,11 @@ class ExtractorAgent:
             Extraction result with JobInfo or fallback.
         """
         self.logger.info("Extracting job info from text", length=len(text))
-
-        cache_key = extraction_cache.key(text)
+        runtime = current_runtime_config()
+        cache_key = extraction_cache.key(
+            f"{text}|user={runtime.user_id}|provider={runtime.provider}|"
+            f"model={runtime.model_name}|temperature={runtime.temperature}"
+        )
         cached = extraction_cache.get(cache_key)
         if cached is not None:
             self.logger.info("Using cached job extraction")
@@ -79,9 +82,9 @@ class ExtractorAgent:
                 {"text": text},
                 JobInfo,
                 temperature=0.2,
-                max_tokens=3072 if settings.free_llm else 4096,
+                max_tokens=3072 if runtime.free_llm else 4096,
                 agent_name="Extractor",
-                low_usage=settings.free_llm,
+                low_usage=runtime.free_llm,
             )
             
             # Set extraction method
@@ -162,8 +165,9 @@ class ExtractorAgent:
         )
         
         recognized_text = ""
+        runtime = current_runtime_config()
         try:
-            if settings.rapid_ocr_enabled:
+            if runtime.rapid_ocr:
                 recognized_text = await extract_text_with_rapid_ocr(image_data)
                 self.logger.info(
                     "RapidOCR completed",
@@ -203,10 +207,10 @@ class ExtractorAgent:
                 [message],
                 JobInfo,
                 temperature=0.2,
-                max_tokens=3072 if settings.free_llm else 1200,
+                max_tokens=3072 if runtime.free_llm else 1200,
                 agent_name="VisionExtractor",
                 model_type="vision",
-                low_usage=settings.free_llm,
+                low_usage=runtime.free_llm,
             )
             
             # Set extraction method
@@ -234,7 +238,7 @@ class ExtractorAgent:
             return ExtractionResult(success=True, job_info=job_info)
         
         except Exception as e:
-            method = "RapidOCR" if settings.rapid_ocr_enabled else "Vision"
+            method = "RapidOCR" if runtime.rapid_ocr else "Vision"
             self.logger.error(f"{method} image extraction failed: {e}", exc_info=True)
             
             return ExtractionResult(

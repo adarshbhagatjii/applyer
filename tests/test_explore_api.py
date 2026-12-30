@@ -102,7 +102,7 @@ def test_second_user_can_view_and_apply_with_their_own_profile(tmp_path, monkeyp
             yield db
             await db.commit()
 
-    async def mock_start_workflow(state, profile_model, user):
+    async def mock_start_workflow(state, profile_model, user, _db, _request_api_key):
         workflow_calls.append((user.id, profile_model.email, state["extracted_job"].company))
         return ApplicationStartResponse(
             thread_id=f"thread-{user.id}",
@@ -110,7 +110,7 @@ def test_second_user_can_view_and_apply_with_their_own_profile(tmp_path, monkeyp
             message="Application workflow started",
         )
 
-    monkeypatch.setattr(routes_explore, "_start_workflow", mock_start_workflow)
+    monkeypatch.setattr(routes_explore, "start_user_workflow", mock_start_workflow)
     test_app = FastAPI()
     test_app.include_router(routes_explore.router)
     test_app.dependency_overrides[get_db] = override_db

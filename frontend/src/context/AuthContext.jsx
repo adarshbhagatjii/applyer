@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import PropTypes from 'prop-types'
 import { getCurrentUser } from '../api/auth'
+import { clearSessionApiKey } from '../api/llmKey'
 import { AuthContext } from './auth-context'
 
 export function AuthProvider({ children }) {
@@ -23,12 +24,14 @@ export function AuthProvider({ children }) {
   }, [])
 
   const setSession = (session) => {
+    clearSessionApiKey()
     localStorage.setItem('ai-job-applier-token', session.access_token)
     localStorage.setItem('ai-job-applier-user', JSON.stringify(session.user))
     setUser(session.user)
   }
 
   const signOut = () => {
+    clearSessionApiKey()
     localStorage.removeItem('ai-job-applier-token')
     localStorage.removeItem('ai-job-applier-user')
     setUser(null)

@@ -5,6 +5,7 @@ import { http, HttpResponse } from 'msw'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeAll, afterAll, afterEach, describe, expect, it } from 'vitest'
 import Review from '../pages/Review'
+import { application } from '../mocks/handlers'
 import { server } from './server'
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'bypass' }))
@@ -31,7 +32,7 @@ describe('Review approval flow', () => {
     const subject = await screen.findByLabelText('Subject')
     await user.clear(subject)
     await user.type(subject, 'Edited subject')
-    await user.click(screen.getByRole('button', { name: 'Approve & Send' }))
+    await user.click(screen.getByRole('button', { name: 'Approve Dry Run' }))
     expect(await screen.findByText('Confirm approval')).toBeInTheDocument()
     expect(screen.getByText('DRY RUN — no email will be sent')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Confirm' }))
@@ -51,8 +52,8 @@ describe('Review approval flow', () => {
 
   it('disables live approval until Gmail is connected', async () => {
     server.use(
-      http.get('http://localhost:8000/health/detailed', () =>
-        HttpResponse.json({ status: 'ok', configuration: { dry_run: false } }),
+        http.get('http://localhost:8000/apply/demo-thread', () =>
+          HttpResponse.json({ ...application, effective_dry_run: false, live_send_allowed: true }),
       ),
       http.get('http://localhost:8000/email/status', () =>
         HttpResponse.json({ connected: false, email: null }),

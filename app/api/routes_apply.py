@@ -7,7 +7,7 @@ import hashlib
 import json
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
 from langgraph.types import Command
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,6 +32,11 @@ from app.schemas.profile import UserProfile
 from app.utils.free_mode_cache import free_mode_cache, make_free_mode_cache_key
 from app.utils.logging import api_logger
 from app.utils.llm_usage import start_llm_usage_tracking, stop_llm_usage_tracking
+from app.services.user_settings import (
+    current_runtime_config,
+    get_user_runtime_config,
+    use_runtime_config,
+)
 
 router = APIRouter(prefix="/apply", tags=["Application"])
 
@@ -97,8 +102,9 @@ async def _start_workflow(
     """Run one graph request, with durable single-flight caching in free mode."""
     thread_id = str(uuid.uuid4())
     cache_key = None
+    runtime = current_runtime_config()
 
-    if settings.free_llm:
+    if runtime.free_llm:
         profile_version = hashlib.sha256(
             json.dumps(
                 {
@@ -116,6 +122,9 @@ async def _start_workflow(
             raw_text=initial_state.get("raw_text"),
             image_bytes=initial_state.get("image_bytes"),
             profile_version=profile_version,
+            provider=runtime.provider,
+            model_name=runtime.model_name,
+            temperature=runtime.temperature,
         )
         claim = await free_mode_cache.claim(cache_key, thread_id)
         if not claim["claimed"]:
@@ -156,7 +165,7 @@ async def _start_workflow(
     initial_state["user_id"] = user.id
     initial_state["user_profile"] = UserProfile(**profile_model.profile_data)
     usage, usage_token = start_llm_usage_tracking()
-    mode = "free" if settings.free_llm else "standard"
+    mode = "free" if runtime.free_llm else "standard"
 
     try:
         application_graph = await get_application_graph()
@@ -166,7 +175,7 @@ async def _start_workflow(
         errors = final_state.get("errors", [])
         message = (
             "; ".join(errors)
-            if settings.free_llm and status == "failed" and errors
+            if runtime.free_llm and status == "failed" and errors
             else "Application workflow started"
         )
         response_data: dict[str, Any] = {
@@ -176,7 +185,7 @@ async def _start_workflow(
             "warnings": final_state.get("warnings", []),
             "message": message,
         }
-        if settings.free_llm:
+        if runtime.free_llm:
             response_data["needs_manual_review"] = final_state.get(
                 "needs_manual_review",
                 False,
@@ -219,6 +228,40 @@ async def _start_workflow(
         stop_llm_usage_tracking(usage_token)
 
 
+async def start_user_workflow(
+    initial_state: ApplicationState,
+    profile_model: UserProfileModel,
+    user: UserModel,
+    db: AsyncSession,
+    request_api_key: Optional[str] = None,
+) -> ApplicationStartResponse:
+    """Run a workflow with authenticated, request-scoped settings and credentials."""
+    runtime = await get_user_runtime_config(db, user.id, request_api_key)
+    if runtime.provider != "groq" and not runtime.model_name:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Set a model name for {runtime.provider} in Settings first.",
+        )
+    if runtime.provider != "groq" and not runtime.api_key:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Add an API key for {runtime.provider} in Settings first.",
+        )
+    if (
+        initial_state.get("input_type") == "image"
+        and not runtime.rapid_ocr
+        and not runtime.vision_model_name
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Set a vision model or enable RapidOCR in Settings before image applications.",
+        )
+    initial_state["free_llm"] = runtime.free_llm
+    initial_state["rapid_ocr"] = runtime.rapid_ocr
+    with use_runtime_config(runtime):
+        return await _start_workflow(initial_state, profile_model, user)
+
+
 @router.post(
     "/text",
     response_model=ApplicationStartResponse,
@@ -228,6 +271,7 @@ async def apply_with_text(
     request: ApplyTextRequest,
     db: AsyncSession = Depends(get_db),
     user: UserModel = Depends(get_current_user),
+    request_api_key: Optional[str] = Header(default=None, alias="X-LLM-API-Key"),
 ) -> ApplicationStartResponse:
     """
     Start job application workflow with text input.
@@ -256,7 +300,9 @@ async def apply_with_text(
             text=request.text,
             user_notes=request.user_notes
         )
-        response = await _start_workflow(initial_state, profile_model, user)
+        response = await start_user_workflow(
+            initial_state, profile_model, user, db, request_api_key
+        )
         await _try_share_job(user, profile_model, response, request.share_to_explore)
         return response
     
@@ -279,6 +325,7 @@ async def apply_with_image(
     share_to_explore: bool = Form(True),
     db: AsyncSession = Depends(get_db),
     user: UserModel = Depends(get_current_user),
+    request_api_key: Optional[str] = Header(default=None, alias="X-LLM-API-Key"),
 ) -> ApplicationStartResponse:
     """
     Start job application workflow with image input.
@@ -322,7 +369,9 @@ async def apply_with_image(
             image_format=file_ext,
             user_notes=user_notes
         )
-        response = await _start_workflow(initial_state, profile_model, user)
+        response = await start_user_workflow(
+            initial_state, profile_model, user, db, request_api_key
+        )
         await _try_share_job(user, profile_model, response, share_to_explore)
         return response
     
@@ -359,7 +408,9 @@ async def get_application_status(
     api_logger.info("Getting application status", thread_id=thread_id)
     
     try:
-        db_application = await get_application_by_thread_id(db, thread_id)
+        db_application = await get_application_by_thread_id(
+            db, thread_id, user_id=user.id
+        )
         if db_application is not None and getattr(db_application, "user_id", None) not in (None, user.id):
             raise HTTPException(status_code=404, detail="Application not found")
         # Get graph
@@ -380,6 +431,7 @@ async def get_application_status(
         state = state_snapshot.values
         if state.get("user_id") != user.id:
             raise HTTPException(status_code=404, detail="Application not found")
+        runtime = await get_user_runtime_config(db, user.id, load_api_key=False)
         
         # Get final email only when it is safe to present it.
         from app.graph.state import get_final_email
@@ -411,8 +463,10 @@ async def get_application_status(
             "errors": state.get("errors", []),
             "created_at": state.get("workflow_started_at"),
             "updated_at": state.get("workflow_completed_at"),
+            "effective_dry_run": runtime.effective_dry_run,
+            "live_send_allowed": settings.allow_live_send,
         }
-        if settings.free_llm:
+        if state.get("free_llm"):
             response_data["needs_manual_review"] = state.get(
                 "needs_manual_review",
                 False,
@@ -460,7 +514,9 @@ async def approve_application(
     )
     
     try:
-        db_application = await get_application_by_thread_id(db, thread_id)
+        db_application = await get_application_by_thread_id(
+            db, thread_id, user_id=user.id
+        )
         if db_application is not None and getattr(db_application, "user_id", None) not in (None, user.id):
             raise HTTPException(status_code=404, detail="Application not found")
         # Get graph
@@ -479,6 +535,7 @@ async def approve_application(
         state = state_snapshot.values
         if state.get("user_id") != user.id:
             raise HTTPException(status_code=404, detail="Application not found")
+        runtime = await get_user_runtime_config(db, user.id, load_api_key=False)
         
         retryable_gmail_failure = (
             state.get("current_stage") == "failed"
@@ -490,7 +547,7 @@ async def approve_application(
                 detail="Application is not awaiting approval"
             )
         
-        if action.action in {"approve", "edit"} and not settings.dry_run:
+        if action.action in {"approve", "edit"} and not runtime.effective_dry_run:
             account_result = await db.execute(
                 select(GmailAccountModel).where(GmailAccountModel.user_id == user.id)
             )
@@ -517,9 +574,10 @@ async def approve_application(
             if action.action == "edit":
                 retry_state["user_edited_subject"] = action.edited_subject
                 retry_state["user_edited_body"] = action.edited_body
-            retry_state = await sender_node(retry_state)
-            await app.aupdate_state(config, retry_state, as_node="sender_node")
-            final_state = await app.ainvoke(None, config)
+            with use_runtime_config(runtime):
+                retry_state = await sender_node(retry_state)
+                await app.aupdate_state(config, retry_state, as_node="sender_node")
+                final_state = await app.ainvoke(None, config)
             send_result = final_state.get("send_result")
             send_succeeded = (
                 send_result.get("success", False)
@@ -548,10 +606,11 @@ async def approve_application(
         }
         
         # Update graph with approval response
-        final_state = await app.ainvoke(
-            Command(resume=approval_data),
-            config,
-        )
+        with use_runtime_config(runtime):
+            final_state = await app.ainvoke(
+                Command(resume=approval_data),
+                config,
+            )
         
         api_logger.info(
             "Approval processed",
@@ -627,13 +686,9 @@ async def get_application_history(
     try:
         from app.db import get_applications
         
-        # Get active profile
-        profile_model = await get_active_profile(db, user_id=user.id)
-        user_email = profile_model.email if profile_model else user.email
-        
         applications = await get_applications(
             db=db,
-            user_email=user_email,
+            user_id=user.id,
             status=status,
             limit=limit,
             offset=offset

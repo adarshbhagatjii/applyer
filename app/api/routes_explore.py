@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import Text, cast, func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -19,7 +19,7 @@ from app.db.models import (
 from app.db.session import get_db
 from app.graph import create_initial_state
 from app.schemas.job_info import JobInfo
-from app.api.routes_apply import _start_workflow
+from app.api.routes_apply import start_user_workflow
 from app.db import get_active_profile
 
 
@@ -263,6 +263,7 @@ async def apply_to_explore_job(
     job_id: int,
     db: AsyncSession = Depends(get_db),
     user: UserModel = Depends(get_current_user),
+    request_api_key: Optional[str] = Header(default=None, alias="X-LLM-API-Key"),
 ) -> ApplySharedJobResponse:
     job = await _get_active_job(db, job_id)
     previous = await db.scalar(
@@ -324,7 +325,9 @@ async def apply_to_explore_job(
     initial_state = create_initial_state(text=workflow_text)
     initial_state["extracted_job"] = job_info
     initial_state["skip_extraction"] = True
-    response = await _start_workflow(initial_state, profile_model, user)
+    response = await start_user_workflow(
+        initial_state, profile_model, user, db, request_api_key
+    )
     if response.status != "failed":
         db.add(
             SharedJobApplicationModel(

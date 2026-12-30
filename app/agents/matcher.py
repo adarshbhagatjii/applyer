@@ -17,6 +17,7 @@ from app.utils.prompts import escape_prompt_braces
 from app.utils.structured_output import invoke_structured_prompt, LLMAgentError
 from app.utils.llm_cache import matching_cache
 from app.utils.prompts import compact_json
+from app.services.user_settings import current_runtime_config
 
 
 class MatcherAgent:
@@ -103,8 +104,13 @@ class MatcherAgent:
                 "instructions": job_info.application_instructions,
                 "description": job_info.job_description[:900],
             }
+            runtime = current_runtime_config()
             cache_key = matching_cache.key(
-                compact_json(profile_payload) + "|" + compact_json(job_payload)
+                compact_json(profile_payload)
+                + "|"
+                + compact_json(job_payload)
+                + f"|user={runtime.user_id}|provider={runtime.provider}"
+                + f"|model={runtime.model_name}|temperature={runtime.temperature}"
             )
             cached = matching_cache.get(cache_key)
             if cached is not None:

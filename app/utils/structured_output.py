@@ -14,6 +14,7 @@ from app.utils.llm_factory import get_llm
 from app.utils.llm_limiter import estimate_tokens, groq_limiter, parse_reset_seconds
 from app.utils.logging import agent_logger
 from app.utils.llm_usage import record_llm_attempt, record_llm_tokens, record_rate_limit
+from app.services.user_settings import current_runtime_config
 
 
 class LLMAgentError(RuntimeError):
@@ -282,7 +283,7 @@ async def invoke_structured_messages(
             response = getattr(error, "response", None)
             status = getattr(error, "status_code", None) or getattr(response, "status_code", None)
 
-            if low_usage and settings.llm_provider == "groq" and status == 429:
+            if low_usage and current_runtime_config().provider == "groq" and status == 429:
                 scope = _rate_limit_scope(error)
                 retry_after = _rate_limit_wait(error, scope)
                 groq_limiter.update_from_headers(headers, include_retry_after=False)
@@ -326,4 +327,6 @@ async def invoke_structured_messages(
                 continue
 
             groq_limiter.finish_call(started_at, estimated_input, estimated_output)
-            raise LLMAgentError(f"{agent_name} LLM call failed: {error}") from error
+            raise LLMAgentError(
+                f"{agent_name} LLM call failed; verify provider settings and retry."
+            ) from None

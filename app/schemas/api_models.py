@@ -130,6 +130,14 @@ class ApplicationStatusResponse(BaseModel):
         default=None,
         description="Connected Gmail address used for live sending",
     )
+    effective_dry_run: bool = Field(
+        default=True,
+        description="Whether this user's approval will produce a dry run",
+    )
+    live_send_allowed: bool = Field(
+        default=False,
+        description="Whether the server permits live sending",
+    )
     needs_manual_review: bool = Field(
         default=False,
         description="Whether this draft must be manually reviewed before use",

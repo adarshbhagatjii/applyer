@@ -341,6 +341,7 @@ def test_dry_run_never_calls_google_and_revoked_token_is_not_sent(gmail_api, mon
     }
 
     monkeypatch.setattr(settings, "dry_run", True)
+    monkeypatch.setattr(settings, "allow_live_send", True)
     dry_result = asyncio.run(sender_module.sender_node(dict(state)))
     assert dry_result["send_result"].dry_run is True
     assert calls == {"dry_run": 1, "live": 0}

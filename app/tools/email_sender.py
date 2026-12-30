@@ -12,6 +12,7 @@ from langchain_core.tools import tool
 from app.config import settings
 from app.schemas.email import EmailAttachment, EmailSendResult, EmailToSend
 from app.utils.logging import tool_logger
+from app.services.user_settings import current_runtime_config
 
 
 class EmailSender:
@@ -37,7 +38,7 @@ class EmailSender:
         Returns:
             Send result.
         """
-        if not settings.dry_run:
+        if not current_runtime_config().effective_dry_run:
             raise RuntimeError(
                 "Server-wide SMTP sending is disabled; connect the user's Gmail account."
             )
@@ -151,7 +152,7 @@ class EmailSender:
         Returns:
             Send result.
         """
-        if settings.dry_run:
+        if current_runtime_config().effective_dry_run:
             return await self.send_dry_run(email)
         raise RuntimeError(
             "Live email sending requires the authenticated user's Gmail connection."
@@ -204,7 +205,7 @@ async def send_email(
         "send_email tool called",
         to=to_email,
         subject=subject,
-        dry_run=settings.dry_run
+        dry_run=current_runtime_config().effective_dry_run
     )
     
     # Parse attachments
@@ -265,8 +266,8 @@ def validate_email_config() -> dict[str, bool | str]:
     
     return {
         "valid": len(errors) == 0,
-        "method": "dry_run" if settings.dry_run else "gmail_user",
-        "dry_run": settings.dry_run,
+        "method": "dry_run" if current_runtime_config().effective_dry_run else "gmail_user",
+        "dry_run": current_runtime_config().effective_dry_run,
         "auto_send": settings.auto_send,
         "errors": errors,
         "message": "Email configuration valid" if not errors else "; ".join(errors),

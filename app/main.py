@@ -15,6 +15,7 @@ from app.api import (
     auth_router,
     email_router,
     explore_router,
+    settings_router,
     health_router,
     profile_router,
 )
@@ -206,6 +207,7 @@ app.include_router(apply_router)
 app.include_router(auth_router)
 app.include_router(email_router)
 app.include_router(explore_router)
+app.include_router(settings_router)
 
 
 # Root endpoint

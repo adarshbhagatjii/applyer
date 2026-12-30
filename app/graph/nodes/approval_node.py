@@ -33,7 +33,7 @@ async def approval_node(state: ApplicationState) -> ApplicationState:
     state["awaiting_approval"] = True
     
     # Check if we should auto-send (DANGEROUS - disabled by default)
-    if settings.auto_send and not settings.free_llm:
+    if settings.auto_send and not state.get("free_llm"):
         graph_logger.warning(
             "AUTO_SEND is enabled - skipping human approval (NOT RECOMMENDED)"
         )

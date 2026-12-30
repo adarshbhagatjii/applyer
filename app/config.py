@@ -31,7 +31,7 @@ class Settings(BaseSettings):
 
     # ----- LLM Provider Configuration -----
     llm_provider: Literal["openai", "anthropic", "google", "groq"] = Field(
-        default="openai",
+        default="groq",
         description="LLM provider to use"
     )
     free_llm: bool = Field(
@@ -142,6 +142,10 @@ class Settings(BaseSettings):
     auto_send: bool = Field(
         default=False,
         description="WARNING: Auto-send without human approval is risky!"
+    )
+    allow_live_send: bool = Field(
+        default=False,
+        description="Allow users to disable dry-run mode after Gmail is connected",
     )
     max_emails_per_day: int = Field(
         default=20,

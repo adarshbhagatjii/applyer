@@ -3,7 +3,6 @@ import { useParams, Link } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { useApplication } from '../hooks/useApplication'
 import { useApprove } from '../hooks/useApprove'
-import { useDetailedHealth } from '../hooks/useHealth'
 import ExtractedJobInfo from '../components/review/ExtractedJobInfo'
 import EmailDraftEditor from '../components/review/EmailDraftEditor'
 import EvaluationPanel from '../components/review/EvaluationPanel'
@@ -23,7 +22,6 @@ export default function Review() {
   const { threadId } = useParams()
   const application = useApplication(threadId)
   const approval = useApprove()
-  const detailedHealth = useDetailedHealth()
   const gmailStatus = useGmailStatus()
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
@@ -52,7 +50,8 @@ export default function Review() {
   const isProcessing = ['processing', 'running', 'started', 'extracting', 'validating', 'matching', 'matching_generating', 'generating', 'correcting', 'evaluating'].includes(status)
   const edited = subject !== originalSubject || body !== originalBody
   const emails = toArray(job?.hr_emails)
-  const isDryRun = detailedHealth.data?.configuration?.dry_run === true
+  const isDryRun = data?.effective_dry_run !== false
+  const liveSendDisabled = data?.live_send_allowed === false
   const gmailConnected = gmailStatus.data?.connected === true
   const canApprove = data?.can_approve && (isDryRun || gmailConnected)
 
@@ -163,6 +162,17 @@ export default function Review() {
         </Card>
       )}
 
+      {data?.can_approve && (
+        <Card className={`mb-5 p-4 shadow-none ${isDryRun ? 'border-amber-300 bg-amber-50 dark:border-amber-400/20 dark:bg-amber-400/10' : 'border-red-300 bg-red-50 dark:border-red-400/20 dark:bg-red-400/10'}`} role="status">
+          <p className="font-bold">{isDryRun ? 'Dry run' : 'Live send'}</p>
+          <p className="mt-1 text-sm">
+            {isDryRun
+              ? `Approving records a simulation; no email will be sent.${liveSendDisabled ? ' Live sending is disabled by the server.' : ''}`
+              : 'Approving sends the reviewed email from your connected Gmail account.'}
+          </p>
+        </Card>
+      )}
+
       {toArray(data?.warnings).length > 0 && (
         <Card className="mb-5 border-amber-200 bg-amber-50 p-4 shadow-none dark:border-amber-400/20 dark:bg-amber-400/10" role="status">
           {toArray(data.warnings).map((warning) => (
@@ -219,9 +229,9 @@ export default function Review() {
           <p className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
             <ShieldCheck size={15} className="text-mint-500" />
             {gmailConnected
-              ? `Sender: ${gmailStatus.data.email}${isDryRun ? ' (DRY RUN — no email sent)' : ' (sent only after approval)'}`
+              ? `Sender: ${gmailStatus.data.email}${isDryRun ? ' (DRY RUN — no email sent)' : ' (LIVE SEND after approval)'}`
               : isDryRun
-                ? 'Dry run is enabled — no email will be sent. Connect Gmail before live mode.'
+                ? `Dry run is enabled — no email will be sent.${liveSendDisabled ? ' The server also disables live sending.' : ' Connect Gmail before live mode.'}`
                 : 'Connect Gmail before approving a live email.'}
           </p>
           <div className="flex justify-end gap-2">
@@ -237,7 +247,9 @@ export default function Review() {
               isLoading={approval.isPending}
               onClick={() => setSendDialog(true)}
             >
-              {status === 'failed' ? 'Retry Send' : 'Approve & Send'}
+              {status === 'failed'
+                ? (isDryRun ? 'Retry Dry Run' : 'Retry Send')
+                : (isDryRun ? 'Approve Dry Run' : 'Approve & Send')}
             </Button>
           </div>
         </div>
@@ -253,7 +265,7 @@ export default function Review() {
           <div><dt className="text-xs text-slate-400">Recipient</dt><dd className="mt-1 font-bold">{emails.join(', ') || 'No recipient found'}</dd></div>
           <div><dt className="text-xs text-slate-400">Subject</dt><dd className="mt-1 font-bold">{subject || 'No subject'}</dd></div>
           <div><dt className="text-xs text-slate-400">Sender</dt><dd className="mt-1 font-bold">{gmailStatus.data?.email || 'Connect Gmail to choose a sender'}</dd></div>
-          <div><dt className="text-xs text-slate-400">Delivery mode</dt><dd className="mt-1 font-bold">{isDryRun ? 'DRY RUN — no email will be sent' : 'LIVE — email will be sent after approval'}</dd></div>
+          <div><dt className="text-xs text-slate-400">Delivery mode</dt><dd className="mt-1 font-bold">{isDryRun ? `DRY RUN — no email will be sent${liveSendDisabled ? '; server live sending is disabled' : ''}` : 'LIVE SEND — email will be sent after approval'}</dd></div>
         </dl>
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setSendDialog(false)}>Cancel</Button>

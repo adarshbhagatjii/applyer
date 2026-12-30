@@ -64,7 +64,8 @@ async def logger_node(state: ApplicationState) -> ApplicationState:
                 thread_id=state["thread_id"],
                 subject=final_email.subject,
                 body=final_email.body,
-                cover_letter=cover_letter.content if cover_letter else None
+                cover_letter=cover_letter.content if cover_letter else None,
+                user_id=state.get("user_id"),
             )
             
             # Update with evaluation
@@ -73,7 +74,8 @@ async def logger_node(state: ApplicationState) -> ApplicationState:
                     db=db,
                     thread_id=state["thread_id"],
                     evaluation=state["evaluation"],
-                    iteration_count=state.get("iteration_count", 0)
+                    iteration_count=state.get("iteration_count", 0),
+                    user_id=state.get("user_id"),
                 )
             
             # Update with approval status
@@ -82,7 +84,8 @@ async def logger_node(state: ApplicationState) -> ApplicationState:
                     db=db,
                     thread_id=state["thread_id"],
                     action=state["approval_status"],
-                    feedback=state.get("approval_feedback")
+                    feedback=state.get("approval_feedback"),
+                    user_id=state.get("user_id"),
                 )
             
             # Update with send result
@@ -90,14 +93,16 @@ async def logger_node(state: ApplicationState) -> ApplicationState:
                 await update_application_send_result(
                     db=db,
                     thread_id=state["thread_id"],
-                    send_result=state["send_result"]
+                    send_result=state["send_result"],
+                    user_id=state.get("user_id"),
                 )
             else:
                 # Mark as completed even if not sent
                 await update_application_status(
                     db=db,
                     thread_id=state["thread_id"],
-                    status="completed"
+                    status="completed",
+                    user_id=state.get("user_id"),
                 )
             
             await db.commit()

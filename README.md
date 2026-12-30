@@ -38,6 +38,7 @@ The system is designed for supervised use. Dry-run and manual approval are enabl
 
 - Account signup, login, logout, and bearer-token authentication
 - Protected dashboard, profile, application, and history pages
+- Per-user Settings for dry run, LLM provider/model, free mode, and RapidOCR
 - Per-user Gmail connection and disconnect controls
 - User-scoped profiles and application records
 - PDF resume upload and structured profile parsing
@@ -103,6 +104,7 @@ The React application includes:
 - Dashboard
 - New application
 - Explore job board and job details
+- Settings for workflow behavior and per-user LLM configuration
 - Application review
 - Application history
 - Profile management
@@ -114,6 +116,7 @@ The FastAPI service includes:
 - `/profile` for resume and profile operations
 - `/apply` for application workflows and history
 - `/explore` for shared job listings and applications
+- `/settings` for authenticated per-user workflow and LLM preferences
 - `/health` for basic and detailed service checks
 - `/docs` for interactive Swagger documentation
 
@@ -162,13 +165,15 @@ Compose exposes PostgreSQL on host port `5433`, so set the local backend's
 password as `POSTGRES_PASSWORD` in `.env`. If PostgreSQL is installed locally,
 use its host and port instead.
 
-Set at least one provider and keep the safe defaults while testing:
+Set an optional shared Groq fallback key and keep the safe defaults while testing.
+Other providers require each user to enter their own key in **Settings**:
 
 ```dotenv
 LLM_PROVIDER=groq
-GROQ_API_KEY=your-groq-api-key
+GROQ_API_KEY=
 
 DRY_RUN=true
+ALLOW_LIVE_SEND=false
 AUTO_SEND=false
 
 JWT_SECRET=replace-this-with-a-long-random-value
@@ -276,27 +281,21 @@ Use a long, random secret in production.
 
 ### LLM Providers
 
-Choose one provider:
+Users choose their provider, model, vision model, temperature, and API key in
+the protected **Settings** page. Groq can use the optional server
+`GROQ_API_KEY` fallback or a user's own key. OpenAI, Anthropic, and Google
+always require the user's API key; server-side keys for those providers are
+never used. Keys are encrypted with `TOKEN_ENCRYPTION_KEY` only when the user
+checks **Save API key**. Otherwise they exist only in browser memory until a
+reload and are sent in an `X-LLM-API-Key` request header.
 
 ```dotenv
-# OpenAI
-LLM_PROVIDER=openai
-OPENAI_API_KEY=sk-...
-
-# Anthropic
-LLM_PROVIDER=anthropic
-ANTHROPIC_API_KEY=sk-ant-...
-
-# Google Gemini
-LLM_PROVIDER=google
-GOOGLE_API_KEY=...
-
-# Groq
-LLM_PROVIDER=groq
-GROQ_API_KEY=gsk-...
+# Optional Groq fallback, shared only if a user has not supplied their own key.
+GROQ_API_KEY=
 ```
 
-Provider, model, vision model, and temperature settings are also configurable in `.env`.
+Provider, model, vision model, and temperature settings are managed per user
+in **Settings**.
 
 ### Per-user Gmail OAuth
 
@@ -331,6 +330,7 @@ connect Gmail before live-mode approval.
 
 ```dotenv
 DRY_RUN=true
+ALLOW_LIVE_SEND=false
 AUTO_SEND=false
 MAX_EMAILS_PER_DAY=20
 MIN_EVALUATION_SCORE=8.0
@@ -517,6 +517,10 @@ curl "http://localhost:8000/apply?limit=20&offset=0" \
 | Get application status | GET | `/apply/{thread_id}` | Bearer |
 | Approve, edit, or reject | POST | `/apply/{thread_id}/approve` | Bearer |
 | Get application history | GET | `/apply` | Bearer |
+| Get or update user settings | GET/PUT | `/settings` | Bearer |
+| Save a provider key | PUT | `/settings/api-key` | Bearer |
+| Delete a provider key | DELETE | `/settings/api-key/{provider}` | Bearer |
+| Test provider configuration | POST | `/settings/test-llm` | Bearer |
 | List Explore jobs | GET | `/explore?search=&location=&work_mode=&skill=&limit=20&offset=0` | Bearer |
 | Get Explore job | GET | `/explore/{job_id}` | Bearer |
 | Apply to Explore job | POST | `/explore/{job_id}/apply` | Bearer |
@@ -527,37 +531,20 @@ curl "http://localhost:8000/apply?limit=20&offset=0" \
 
 ## LLM Modes
 
-### Standard Mode
+Choose **Standard** or **Free LLM** and toggle **RapidOCR** in the protected
+**Settings** page. These options are per user; environment variables do not
+change another user's workflow.
 
-Set:
-
-```dotenv
-FREE_LLM=false
-```
-
-The workflow uses the extractor, matcher, generator, corrector, and evaluator agents. It may run multiple correction iterations before approval.
-
-### Free/Low-Usage Mode
-
-Set:
-
-```dotenv
-FREE_LLM=true
-LLM_PROVIDER=groq
-GROQ_API_KEY=gsk-...
-```
-
-Free mode combines extraction and profile matching/draft generation into a reduced-call workflow. Code-level draft checks replace the normal correction/evaluation loop, and identical requests are cached by user, input, and profile version. Results still require manual review when approval is enabled.
-
-### Local RapidOCR Mode
-
-Set:
-
-```dotenv
-RAPID_OCR_ENABLED=true
-```
-
-Uploaded screenshots are processed locally with RapidOCR before the text extraction workflow. The image is not sent to a vision model in this mode.
+- **Standard mode** uses extraction, matching, generation, correction, and
+  evaluation agents. It may run multiple correction iterations before review.
+- **Free LLM mode** reduces provider calls by combining matching and draft
+  generation. Code-level draft checks replace the normal correction/evaluation
+  loop, and matching results are cached per user and model configuration.
+- **RapidOCR** processes uploaded screenshots locally. With it disabled, image
+  input requires a configured vision model for the selected provider.
+- Select the provider, model, optional vision model, and temperature in
+  **Settings**. Groq may use the server's `GROQ_API_KEY` fallback; other
+  providers require the user's own key.
 
 ## Safety and Email Sending
 
@@ -565,10 +552,17 @@ Keep these defaults until the complete workflow has been tested:
 
 ```dotenv
 DRY_RUN=true
+ALLOW_LIVE_SEND=false
 AUTO_SEND=false
 ```
 
+- **Dry run** is controlled per user in **Settings**. The server-level
+  `DRY_RUN` remains a safe default, and live sending is disabled unless
+  `ALLOW_LIVE_SEND=true`.
 - **Dry run**: The system prepares and logs email delivery but does not send it.
+- **Live sending**: Requires the user to disable dry run after confirmation,
+  connect Gmail, and the server to set `ALLOW_LIVE_SEND=true`. When that
+  server flag is false, every application remains a dry run.
 - **Human approval**: `AUTO_SEND=false` keeps the LangGraph workflow paused for review.
 - **Rate limit**: Live sends are limited by `MAX_EMAILS_PER_DAY`.
 - **Duplicate detection**: Repeated applications to the same company, role, and recipient are flagged.
@@ -584,9 +578,9 @@ Before enabling live sending:
 
 1. Test signup, resume parsing, extraction, and review in the UI.
 2. Verify the generated recipient, subject, body, and resume attachment.
-3. Set `DRY_RUN=false`.
-4. Keep `AUTO_SEND=false`.
-5. Approve every email deliberately.
+3. Set `ALLOW_LIVE_SEND=true` on the server.
+4. In Settings, turn off dry run and confirm.
+5. Keep `AUTO_SEND=false` and approve every email deliberately.
 
 You are responsible for the content sent from your account and for following applicable anti-spam and employment laws.
 

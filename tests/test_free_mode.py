@@ -447,27 +447,27 @@ async def test_free_mode_node_rejects_claims_about_missing_skills(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("free_llm", "expected_nodes", "excluded_nodes"),
-    [
-        (False, {"matcher_node", "generator_node", "corrector_node", "evaluator_node"}, {"free_mode_node"}),
-        (True, {"free_mode_node"}, {"matcher_node", "generator_node", "corrector_node", "evaluator_node"}),
-    ],
-)
-async def test_graph_selects_standard_or_free_workflow(
-    monkeypatch,
-    free_llm,
-    expected_nodes,
-    excluded_nodes,
-):
-    monkeypatch.setattr(settings, "free_llm", free_llm)
+async def test_graph_supports_per_user_standard_and_free_workflows(monkeypatch):
+    from app.graph.edges import route_after_validation
+
     monkeypatch.setattr(settings, "langgraph_checkpoint_db", ":memory:")
     monkeypatch.setattr(graph_builder, "_app_graph", None)
     graph = await graph_builder.build_application_graph()
     try:
         node_names = set(graph.get_graph().nodes)
-        assert expected_nodes <= node_names
-        assert excluded_nodes.isdisjoint(node_names)
+        assert {
+            "matcher_node",
+            "generator_node",
+            "corrector_node",
+            "evaluator_node",
+            "free_mode_node",
+        } <= node_names
+        assert route_after_validation(
+            {"validation_passed": True, "free_llm": False}
+        ) == "matcher_node"
+        assert route_after_validation(
+            {"validation_passed": True, "free_llm": True}
+        ) == "free_mode_node"
     finally:
         await graph_builder._checkpointer_context.__aexit__(None, None, None)
         monkeypatch.setattr(graph_builder, "_checkpointer_context", None)

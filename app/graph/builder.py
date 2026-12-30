@@ -13,7 +13,6 @@ from app.graph.edges import (
     route_after_corrector,
     route_after_evaluator,
     route_after_free_mode,
-    route_after_free_validation,
     route_after_generator,
     route_after_matcher,
     route_after_validation,
@@ -109,6 +108,11 @@ async def build_application_graph():
     workflow.add_node("logger_node", logger_node)
     workflow.add_node("error_handler", error_handler_node)
     workflow.add_node("complete", complete_node)
+    workflow.add_node("free_mode_node", free_mode_node)
+    workflow.add_node("matcher_node", matcher_node)
+    workflow.add_node("generator_node", generator_node)
+    workflow.add_node("corrector_node", corrector_node)
+    workflow.add_node("evaluator_node", evaluator_node)
     
     # Set entry point
     workflow.set_entry_point("input_router")
@@ -120,72 +124,48 @@ async def build_application_graph():
     # extractor_node -> validator_node
     workflow.add_edge("extractor_node", "validator_node")
     
-    if settings.free_llm:
-        workflow.add_node("free_mode_node", free_mode_node)
-        workflow.add_conditional_edges(
-            "validator_node",
-            route_after_free_validation,
-            {
-                "free_mode_node": "free_mode_node",
-                "error_handler": "error_handler",
-            },
-        )
-        workflow.add_conditional_edges(
-            "free_mode_node",
-            route_after_free_mode,
-            {
-                "approval_node": "approval_node",
-                "complete": "complete",
-                "error_handler": "error_handler",
-            },
-        )
-    else:
-        workflow.add_node("matcher_node", matcher_node)
-        workflow.add_node("generator_node", generator_node)
-        workflow.add_node("corrector_node", corrector_node)
-        workflow.add_node("evaluator_node", evaluator_node)
-
-        # validator_node -> matcher_node or error_handler (conditional)
-        workflow.add_conditional_edges(
-            "validator_node",
-            route_after_validation,
-            {
-                "matcher_node": "matcher_node",
-                "error_handler": "error_handler"
-            }
-        )
-
-        # matcher -> generator or error
-        workflow.add_conditional_edges(
-            "matcher_node",
-            route_after_matcher,
-            {"generator_node": "generator_node", "error_handler": "error_handler"},
-        )
-
-        # generator -> corrector or error
-        workflow.add_conditional_edges(
-            "generator_node",
-            route_after_generator,
-            {"corrector_node": "corrector_node", "error_handler": "error_handler"},
-        )
-
-        # corrector -> evaluator or error
-        workflow.add_conditional_edges(
-            "corrector_node",
-            route_after_corrector,
-            {"evaluator_node": "evaluator_node", "error_handler": "error_handler"},
-        )
-
-        # evaluator_node -> generator_node (iterate) or approval_node (conditional)
-        workflow.add_conditional_edges(
-            "evaluator_node",
-            route_after_evaluator,
-            {
-                "generator_node": "generator_node",
-                "approval_node": "approval_node",
-                "error_handler": "error_handler",
-            }
-        )
+    workflow.add_conditional_edges(
+        "validator_node",
+        route_after_validation,
+        {
+            "matcher_node": "matcher_node",
+            "free_mode_node": "free_mode_node",
+            "error_handler": "error_handler",
+        },
+    )
+    workflow.add_conditional_edges(
+        "free_mode_node",
+        route_after_free_mode,
+        {
+            "approval_node": "approval_node",
+            "complete": "complete",
+            "error_handler": "error_handler",
+        },
+    )
+    workflow.add_conditional_edges(
+        "matcher_node",
+        route_after_matcher,
+        {"generator_node": "generator_node", "error_handler": "error_handler"},
+    )
+    workflow.add_conditional_edges(
+        "generator_node",
+        route_after_generator,
+        {"corrector_node": "corrector_node", "error_handler": "error_handler"},
+    )
+    workflow.add_conditional_edges(
+        "corrector_node",
+        route_after_corrector,
+        {"evaluator_node": "evaluator_node", "error_handler": "error_handler"},
+    )
+    workflow.add_conditional_edges(
+        "evaluator_node",
+        route_after_evaluator,
+        {
+            "generator_node": "generator_node",
+            "approval_node": "approval_node",
+            "error_handler": "error_handler",
+        },
+    )
     
     # approval_node -> sender_node or complete (conditional)
     workflow.add_conditional_edges(

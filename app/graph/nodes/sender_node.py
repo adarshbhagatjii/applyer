@@ -20,6 +20,7 @@ from app.services.gmail_oauth import (
 )
 from app.tools.email_sender import send_email_direct
 from app.utils.logging import graph_logger
+from app.services.user_settings import current_runtime_config
 
 
 async def sender_node(state: ApplicationState) -> ApplicationState:
@@ -42,6 +43,7 @@ async def sender_node(state: ApplicationState) -> ApplicationState:
     graph_logger.info("Preparing to send email")
     
     state["current_stage"] = "sending"
+    dry_run = current_runtime_config().effective_dry_run
     
     # Get final email (user-edited or corrected)
     final_email = get_final_email(state)
@@ -80,13 +82,13 @@ async def sender_node(state: ApplicationState) -> ApplicationState:
 
         sender_email = gmail_account.email if gmail_account else owner_result.email
         refresh_token = None
-        if not settings.dry_run:
+        if not dry_run:
             if gmail_account is None:
                 raise GmailReconnectError("Reconnect Gmail to send this application.")
             refresh_token = decrypt_refresh_token(gmail_account.encrypted_refresh_token)
 
         # Check rate limiting
-        if not settings.dry_run:
+        if not dry_run:
             async with session_factory() as db:
                 allowed, current_count = await check_rate_limit(
                     db=db,
@@ -137,11 +139,11 @@ async def sender_node(state: ApplicationState) -> ApplicationState:
             to=email_to_send.to_email,
             subject=email_to_send.subject[:50],
             attachments=len(attachments),
-            dry_run=settings.dry_run
+            dry_run=dry_run
         )
         
         # Dry runs never access either Gmail or the server's SMTP credentials.
-        if settings.dry_run:
+        if dry_run:
             send_result = await send_email_direct(email_to_send)
         else:
             if gmail_account is None or refresh_token is None:
@@ -172,7 +174,7 @@ async def sender_node(state: ApplicationState) -> ApplicationState:
                     error_message=send_result.error_message,
                     is_dry_run=send_result.dry_run,
                     retry_count=send_result.retry_count,
-                    send_method="gmail_user" if not settings.dry_run else "dry_run"
+                    send_method="dry_run" if dry_run else "gmail_user"
                 )
                 
                 # Increment rate limit counter if actually sent

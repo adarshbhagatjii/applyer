@@ -154,6 +154,12 @@ class ApplicationState(TypedDict, total=False):
 
     user_id: Optional[int]
     """Authenticated user ID"""
+
+    free_llm: bool
+    """Per-user workflow mode; contains no credentials."""
+
+    rapid_ocr: bool
+    """Whether per-user RapidOCR is enabled."""
     
     workflow_started_at: Optional[str]
     """ISO timestamp when workflow started"""
@@ -250,6 +256,8 @@ def create_initial_state(
         # Metadata
         thread_id=None,
         user_id=None,
+        free_llm=False,
+        rapid_ocr=False,
         workflow_started_at=datetime.utcnow().isoformat(),
         workflow_completed_at=None,
     )

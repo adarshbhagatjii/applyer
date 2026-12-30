@@ -8,6 +8,7 @@ from .routes_profile import router as profile_router
 from .routes_auth import router as auth_router
 from .routes_email import router as email_router
 from .routes_explore import router as explore_router
+from .routes_settings import router as settings_router
 
 __all__ = [
     "profile_router",
@@ -16,4 +17,5 @@ __all__ = [
     "auth_router",
     "email_router",
     "explore_router",
+    "settings_router",
 ]

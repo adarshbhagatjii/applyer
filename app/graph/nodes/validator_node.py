@@ -82,6 +82,7 @@ async def validator_node(state: ApplicationState) -> ApplicationState:
                     company=job_info.company,
                     job_title=job_info.job_title,
                     hr_email=job_info.get_primary_email() or "",
+                    user_id=state.get("user_id"),
                 )
                 
                 if is_duplicate:
