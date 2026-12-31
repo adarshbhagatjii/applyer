@@ -1,15 +1,20 @@
-import { BriefcaseBusiness, History, LayoutDashboard, Plus, UserRound, X } from 'lucide-react'
+import { BriefcaseBusiness, Compass, History, LayoutDashboard, LogOut, Plus, Settings as SettingsIcon, UserRound, X } from 'lucide-react'
 import PropTypes from 'prop-types'
-import { NavLink } from 'react-router-dom'
+import { NavLink, useNavigate } from 'react-router-dom'
+import { useAuth } from '../../context/auth-context'
 
 const navigation = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/explore', label: 'Explore', icon: Compass },
   { to: '/apply/new', label: 'New Application', icon: Plus },
   { to: '/history', label: 'History', icon: History },
   { to: '/profile', label: 'Profile', icon: UserRound },
+  { to: '/settings', label: 'Settings', icon: SettingsIcon },
 ]
 
 export default function Sidebar({ mobileOpen, onMobileClose }) {
+  const { signOut, user } = useAuth()
+  const navigate = useNavigate()
   return (
     <aside
       className={`fixed inset-y-0 left-0 z-50 w-64 border-r border-white/10 bg-ink-950 px-4 py-5 text-white transition-transform duration-200 lg:translate-x-0 ${
@@ -57,6 +62,21 @@ export default function Sidebar({ mobileOpen, onMobileClose }) {
           </NavLink>
         ))}
       </nav>
+      <div className="absolute bottom-5 left-4 right-4">
+        <button
+          type="button"
+          onClick={() => {
+            signOut()
+            navigate('/login', { replace: true })
+            onMobileClose()
+          }}
+          className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-sm font-semibold text-slate-300 transition hover:bg-white/10 hover:text-white"
+        >
+          <LogOut size={18} />
+          Sign out
+        </button>
+        {user?.email && <p className="mt-2 truncate px-3 text-xs text-slate-500">{user.email}</p>}
+      </div>
     </aside>
   )
 }

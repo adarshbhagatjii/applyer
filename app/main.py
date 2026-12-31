@@ -10,7 +10,15 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import apply_router, health_router, profile_router
+from app.api import (
+    apply_router,
+    auth_router,
+    email_router,
+    explore_router,
+    settings_router,
+    health_router,
+    profile_router,
+)
 from app.config import settings
 from app.db import close_db, init_db
 from app.graph import get_application_graph, shutdown_graph
@@ -59,6 +67,7 @@ async def lifespan(app: FastAPI):
         "Safety settings",
         dry_run=settings.dry_run,
         auto_send=settings.auto_send,
+        free_llm=settings.free_llm,
         max_emails_per_day=settings.max_emails_per_day
     )
     
@@ -195,6 +204,10 @@ async def log_requests(request: Request, call_next):
 app.include_router(health_router)
 app.include_router(profile_router)
 app.include_router(apply_router)
+app.include_router(auth_router)
+app.include_router(email_router)
+app.include_router(explore_router)
+app.include_router(settings_router)
 
 
 # Root endpoint
@@ -224,6 +237,13 @@ async def root():
                 "get_status": "GET /apply/{thread_id}",
                 "approve": "POST /apply/{thread_id}/approve",
                 "history": "GET /apply"
+            },
+            "explore": {
+                "list_jobs": "GET /explore",
+                "get_job": "GET /explore/{job_id}",
+                "apply": "POST /explore/{job_id}/apply",
+                "report": "POST /explore/{job_id}/report",
+                "delete": "DELETE /explore/{job_id}",
             }
         },
         "safety": {

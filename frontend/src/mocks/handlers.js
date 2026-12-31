@@ -16,7 +16,7 @@ const profile = {
   projects: [],
 }
 
-const application = {
+export const application = {
   thread_id: 'demo-thread',
   status: 'awaiting_approval',
   job_info: {
@@ -47,6 +47,44 @@ const application = {
   can_approve: true,
   errors: [],
   send_result: null,
+  sender_email: 'ada@gmail.com',
+}
+
+const sharedJob = {
+  id: 1,
+  title: 'Senior Frontend Engineer',
+  company: 'Northstar Labs',
+  location: 'Remote',
+  work_mode: 'remote',
+  employment_type: 'Full-time',
+  experience: '5+ years',
+  salary: null,
+  skills: ['React', 'Accessibility', 'JavaScript'],
+  requirements: ['Experience building accessible interfaces'],
+  responsibilities: ['Build user interfaces'],
+  description: 'Build accessible, polished user interfaces.',
+  recipient_email: 'hiring@northstar.example',
+  apply_link: null,
+  deadline: null,
+  status: 'active',
+  created_at: new Date().toISOString(),
+  applied: false,
+}
+
+const userSettings = {
+  dry_run: true,
+  free_llm: false,
+  rapid_ocr: false,
+  llm_provider: 'groq',
+  model_name: 'openai/gpt-oss-120b',
+  vision_model_name: 'qwen/qwen3.8-27b',
+  temperature: 0.2,
+  api_key_saved: false,
+  api_key_last4: null,
+  saved_api_keys: {},
+  gmail_connected: true,
+  allow_live_send: false,
+  effective_dry_run: true,
 }
 
 export const handlers = [
@@ -74,6 +112,62 @@ export const handlers = [
     }),
   ),
   http.get(`${baseUrl}/profile`, () => HttpResponse.json({ profile })),
+  http.get(`${baseUrl}/settings`, () => HttpResponse.json(userSettings)),
+  http.put(`${baseUrl}/settings`, async ({ request }) => {
+    Object.assign(userSettings, await request.json())
+    userSettings.effective_dry_run = userSettings.dry_run || !userSettings.allow_live_send
+    return HttpResponse.json(userSettings)
+  }),
+  http.put(`${baseUrl}/settings/api-key`, async ({ request }) => {
+    const { api_key: apiKey } = await request.json()
+    userSettings.api_key_saved = true
+    userSettings.api_key_last4 = apiKey.slice(-4)
+    userSettings.saved_api_keys[userSettings.llm_provider] = apiKey.slice(-4)
+    return HttpResponse.json({
+      provider: userSettings.llm_provider,
+      api_key_last4: apiKey.slice(-4),
+    })
+  }),
+  http.delete(`${baseUrl}/settings/api-key/:provider`, ({ params }) => {
+    delete userSettings.saved_api_keys[params.provider]
+    userSettings.api_key_saved = false
+    userSettings.api_key_last4 = null
+    return new HttpResponse(null, { status: 204 })
+  }),
+  http.post(`${baseUrl}/settings/test-llm`, () =>
+    HttpResponse.json({ valid: true, message: 'LLM connection successful.' }),
+  ),
+  http.get(`${baseUrl}/explore`, () =>
+    HttpResponse.json({ jobs: [sharedJob], total: 1, limit: 12, offset: 0 }),
+  ),
+  http.get(`${baseUrl}/explore/1`, () => HttpResponse.json(sharedJob)),
+  http.post(`${baseUrl}/explore/1/apply`, () =>
+    HttpResponse.json({
+      thread_id: 'demo-thread',
+      status: 'awaiting_approval',
+      message: 'Application workflow started',
+      applied: true,
+    }),
+  ),
+  http.post(`${baseUrl}/explore/1/report`, () =>
+    HttpResponse.json({ reported: true, reports: 1, status: 'active' }),
+  ),
+  http.get(`${baseUrl}/email/status`, () =>
+    HttpResponse.json({ connected: true, email: 'ada@gmail.com' }),
+  ),
+  http.post(`${baseUrl}/email/connect`, () =>
+    HttpResponse.json({ authorization_url: 'https://accounts.google.com/mock-oauth' }),
+  ),
+  http.post(`${baseUrl}/email/callback`, async ({ request }) => {
+    const payload = await request.json()
+    if (payload.error) {
+      return HttpResponse.json({ detail: 'Gmail authorization was denied.' }, { status: 400 })
+    }
+    return HttpResponse.json({ connected: true, email: 'ada@gmail.com' })
+  }),
+  http.delete(`${baseUrl}/email/disconnect`, () =>
+    HttpResponse.json({ connected: false, email: null }),
+  ),
   http.put(`${baseUrl}/profile`, async ({ request }) => {
     const updates = await request.json()
     return HttpResponse.json({ profile: { ...profile, ...updates } })

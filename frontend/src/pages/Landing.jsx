@@ -4,20 +4,40 @@ import {
   BriefcaseBusiness,
   Check,
   Menu,
+  Moon,
   FileText,
   MailCheck,
   ShieldCheck,
   Sparkles,
+  Sun,
   Target,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { applyTheme, getInitialTheme } from '../lib/theme'
 
 export default function Landing() {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [theme, setTheme] = useState(getInitialTheme)
+
+  useEffect(() => {
+    applyTheme(theme)
+  }, [theme])
+
+  const toggleTheme = () => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))
+  const themeButton = (
+    <button
+      type="button"
+      className="grid h-10 w-10 place-items-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-mint-400 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
+      onClick={toggleTheme}
+      aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+    >
+      {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+    </button>
+  )
 
   return (
-    <div className="min-h-screen overflow-hidden bg-[#edf4f2] text-ink-900 dark:bg-ink-950 dark:text-white">
+    <div className="min-h-screen overflow-hidden bg-[#edf4f2] text-ink-900 transition-colors dark:bg-ink-950 dark:text-white">
       <header className="border-b border-white/70 bg-white/90 backdrop-blur-xl dark:border-white/10 dark:bg-ink-950/90">
         <div className="mx-auto flex h-20 max-w-7xl items-center px-5 sm:px-8">
           <Link to="/" className="flex items-center gap-3" aria-label="AI Job Applier home">
@@ -34,28 +54,32 @@ export default function Landing() {
             <a href="#workflow" className="transition hover:text-[#267a67]">How it works</a>
             <a href="#safety" className="transition hover:text-[#267a67]">Safety</a>
             <Link
-              to="/dashboard"
+              to="/login"
               className="rounded-xl border border-slate-200 px-5 py-2.5 text-ink-900 transition hover:border-mint-400 dark:border-white/10 dark:text-white"
             >
-              Open Dashboard
+              Sign In
             </Link>
             <Link
-              to="/apply/new"
+              to="/signup"
               className="rounded-xl bg-mint-300 px-5 py-2.5 text-ink-950 shadow-lg shadow-mint-400/20 transition hover:bg-mint-400"
             >
-              Start Applying
+              Get Started
             </Link>
+            {themeButton}
           </nav>
 
-          <button
-            type="button"
-            className="ml-auto grid h-11 w-11 place-items-center rounded-lg border border-slate-200 text-slate-600 md:hidden"
-            onClick={() => setMenuOpen((open) => !open)}
-            aria-expanded={menuOpen}
-            aria-label={menuOpen ? 'Close navigation' : 'Open navigation'}
-          >
-            {menuOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
+          <div className="ml-auto flex items-center gap-2 md:hidden">
+            {themeButton}
+            <button
+              type="button"
+              className="grid h-11 w-11 place-items-center rounded-lg border border-slate-200 text-slate-600 dark:border-white/10 dark:text-slate-300"
+              onClick={() => setMenuOpen((open) => !open)}
+              aria-expanded={menuOpen}
+              aria-label={menuOpen ? 'Close navigation' : 'Open navigation'}
+            >
+              {menuOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+          </div>
         </div>
 
         {menuOpen && (
@@ -63,8 +87,8 @@ export default function Landing() {
             <div className="flex flex-col gap-3 text-sm font-semibold">
               <a href="#workflow" className="rounded-lg px-3 py-2 hover:bg-slate-50 dark:hover:bg-white/5">How it works</a>
               <a href="#safety" className="rounded-lg px-3 py-2 hover:bg-slate-50 dark:hover:bg-white/5">Safety</a>
-              <Link to="/dashboard" className="rounded-lg px-3 py-2 text-[#267a67]">Open Dashboard</Link>
-              <Link to="/apply/new" className="rounded-lg bg-mint-300 px-3 py-2 text-center text-ink-950">Start Applying</Link>
+              <Link to="/login" className="rounded-lg px-3 py-2 text-[#267a67]">Sign In</Link>
+              <Link to="/signup" className="rounded-lg bg-mint-300 px-3 py-2 text-center text-ink-950">Get Started</Link>
             </div>
           </nav>
         )}

@@ -12,6 +12,7 @@ from app.graph.edges import (
     route_after_approval,
     route_after_corrector,
     route_after_evaluator,
+    route_after_free_mode,
     route_after_generator,
     route_after_matcher,
     route_after_validation,
@@ -20,6 +21,7 @@ from app.graph.nodes.approval_node import approval_node
 from app.graph.nodes.corrector_node import corrector_node
 from app.graph.nodes.evaluator_node import evaluator_node
 from app.graph.nodes.extractor_node import extractor_node
+from app.graph.nodes.free_mode_node import free_mode_node
 from app.graph.nodes.generator_node import generator_node
 from app.graph.nodes.input_router import input_router_node
 from app.graph.nodes.logger_node import logger_node
@@ -66,7 +68,12 @@ def complete_node(state: ApplicationState) -> ApplicationState:
     
     if state.get("errors") and state.get("current_stage") != "rejected":
         state["current_stage"] = "failed"
-    elif state.get("current_stage") not in ["completed", "rejected", "failed"]:
+    elif state.get("current_stage") not in [
+        "completed",
+        "rejected",
+        "failed",
+        "not_recommended",
+    ]:
         state["current_stage"] = "completed"
     
     state["workflow_completed_at"] = datetime.utcnow().isoformat()
@@ -96,15 +103,16 @@ async def build_application_graph():
     workflow.add_node("input_router", input_router_node)
     workflow.add_node("extractor_node", extractor_node)
     workflow.add_node("validator_node", validator_node)
-    workflow.add_node("matcher_node", matcher_node)
-    workflow.add_node("generator_node", generator_node)
-    workflow.add_node("corrector_node", corrector_node)
-    workflow.add_node("evaluator_node", evaluator_node)
     workflow.add_node("approval_node", approval_node)
     workflow.add_node("sender_node", sender_node)
     workflow.add_node("logger_node", logger_node)
     workflow.add_node("error_handler", error_handler_node)
     workflow.add_node("complete", complete_node)
+    workflow.add_node("free_mode_node", free_mode_node)
+    workflow.add_node("matcher_node", matcher_node)
+    workflow.add_node("generator_node", generator_node)
+    workflow.add_node("corrector_node", corrector_node)
+    workflow.add_node("evaluator_node", evaluator_node)
     
     # Set entry point
     workflow.set_entry_point("input_router")
@@ -116,46 +124,47 @@ async def build_application_graph():
     # extractor_node -> validator_node
     workflow.add_edge("extractor_node", "validator_node")
     
-    # validator_node -> matcher_node or error_handler (conditional)
     workflow.add_conditional_edges(
         "validator_node",
         route_after_validation,
         {
             "matcher_node": "matcher_node",
-            "error_handler": "error_handler"
-        }
+            "free_mode_node": "free_mode_node",
+            "error_handler": "error_handler",
+        },
     )
-    
-    # matcher -> generator or error
+    workflow.add_conditional_edges(
+        "free_mode_node",
+        route_after_free_mode,
+        {
+            "approval_node": "approval_node",
+            "complete": "complete",
+            "error_handler": "error_handler",
+        },
+    )
     workflow.add_conditional_edges(
         "matcher_node",
         route_after_matcher,
         {"generator_node": "generator_node", "error_handler": "error_handler"},
     )
-
-    # generator -> corrector or error
     workflow.add_conditional_edges(
         "generator_node",
         route_after_generator,
         {"corrector_node": "corrector_node", "error_handler": "error_handler"},
     )
-
-    # corrector -> evaluator or error
     workflow.add_conditional_edges(
         "corrector_node",
         route_after_corrector,
         {"evaluator_node": "evaluator_node", "error_handler": "error_handler"},
     )
-    
-    # evaluator_node -> generator_node (iterate) or approval_node (conditional)
     workflow.add_conditional_edges(
         "evaluator_node",
         route_after_evaluator,
         {
-            "generator_node": "generator_node",  # Loop back for iteration
+            "generator_node": "generator_node",
             "approval_node": "approval_node",
             "error_handler": "error_handler",
-        }
+        },
     )
     
     # approval_node -> sender_node or complete (conditional)

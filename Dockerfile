@@ -1,41 +1,53 @@
-# AI Job Applier - Production Dockerfile
+
+# ==========================================
+# AI JOB APPLIER - DOCKERFILE
+# Python 3.11
+# ==========================================
 
 FROM python:3.11-slim
 
-# Set working directory
 WORKDIR /app
 
-# Set environment variables
+# Python configuration
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
+# System dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     g++ \
+    libmagic1 \
+    libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy requirements first (for layer caching)
+# Copy requirements first for Docker caching
 COPY requirements.txt .
 
-# Install Python dependencies
-RUN pip install --no-cache-dir -r requirements.txt
+# Upgrade pip and install dependencies
+RUN python -m pip install --upgrade pip && \
+    python -m pip install --no-cache-dir -r requirements.txt && \
+    python -m pip check
 
-# Copy application code
+# Copy application
 COPY app/ ./app/
-COPY .env.example .env
 
-# Create necessary directories
-RUN mkdir -p data/resumes logs credentials
+# Create application directories
+RUN mkdir -p \
+    /app/data \
+    /app/logs \
+    /app/credentials
 
-# Expose port
+# Expose FastAPI port
 EXPOSE 8000
 
 # Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD python -c "import requests; requests.get('http://localhost:8000/health')"
+HEALTHCHECK --interval=30s \
+    --timeout=10s \
+    --start-period=40s \
+    --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"
 
-# Run application
+# Start application
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

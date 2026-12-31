@@ -1,24 +1,26 @@
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ['./index.html', './src/**/*.{js,jsx}'],
+  content: ['./index.html', './src/**/*.{js,jsx,ts,tsx}'],
   darkMode: 'class',
   theme: {
     extend: {
       colors: {
         ink: {
-          950: '#081320',
-          900: '#0d1d2e',
-          800: '#153149',
+          950: '#071f1c',
+          900: '#0b2925',
+          800: '#123c34',
         },
         mint: {
-          300: '#77d5bc',
-          400: '#56c8ab',
-          500: '#43ad96',
+          100: '#eff8ef',
+          200: '#d8efdc',
+          300: '#b2cfb9',
+          400: '#84b29b',
+          500: '#5c9780',
         },
-        coral: '#e88978',
+        coral: '#d58a70',
       },
       boxShadow: {
-        panel: '0 18px 45px rgba(5, 18, 31, 0.14)',
+        panel: '0 18px 45px rgba(7, 31, 28, 0.12)',
       },
     },
   },

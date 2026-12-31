@@ -8,6 +8,7 @@ Never hardcode credentials or sensitive values.
 from pathlib import Path
 from typing import Literal, Optional
 
+from cryptography.fernet import Fernet
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -29,9 +30,17 @@ class Settings(BaseSettings):
     log_level: str = Field(default="INFO", description="Logging level")
 
     # ----- LLM Provider Configuration -----
-    llm_provider: Literal["openai", "anthropic", "google", "groq"] = Field(
-        default="openai",
+    llm_provider: Literal["openai", "anthropic", "google", "groq", "nvidia"] = Field(
+        default="groq",
         description="LLM provider to use"
+    )
+    free_llm: bool = Field(
+        default=False,
+        description="Use the low-usage two-call application workflow",
+    )
+    rapid_ocr_enabled: bool = Field(
+        default=False,
+        description="Use local RapidOCR to read text from uploaded job screenshots",
     )
 
     # OpenAI
@@ -72,6 +81,16 @@ class Settings(BaseSettings):
     )
 
     # Google/Gemini
+    google_client_id: Optional[str] = Field(default=None, description="Google OAuth client ID")
+    google_client_secret: Optional[str] = Field(default=None, description="Google OAuth client secret")
+    google_redirect_uri: str = Field(
+        default="http://localhost:3000/oauth/gmail",
+        description="Google OAuth redirect URI",
+    )
+    token_encryption_key: Optional[str] = Field(
+        default=None,
+        description="Fernet key used to encrypt stored OAuth refresh tokens",
+    )
     google_api_key: Optional[str] = Field(default=None, description="Google API key")
     google_model: str = Field(default="gemini-pro", description="Google text model")
     google_vision_model: str = Field(
@@ -101,35 +120,39 @@ class Settings(BaseSettings):
         le=2.0,
         description="Groq temperature"
     )
+
+    # NVIDIA
+    nvidia_api_key: Optional[str] = Field(
+        default=None,
+        description="NVIDIA API key"
+    )
+    nvidia_model: str = Field(
+        default="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+        description="NVIDIA text model"
+    )
+    nvidia_vision_model: str = Field(
+        default="nvidia/nemotron-3.5-super-vl-120b-a12b",
+        description="NVIDIA vision model"
+    )
+    nvidia_temperature: float = Field(
+        default=0.3,
+        ge=0.0,
+        le=2.0,
+        description="NVIDIA temperature"
+    )
+    jwt_secret: str = Field(
+        default="change-this-development-secret",
+        description="JWT signing secret",
+    )
+    jwt_access_token_minutes: int = Field(
+        default=60 * 24,
+        ge=5,
+        description="Bearer token lifetime in minutes",
+    )
     groq_rpm: int = Field(default=10, ge=1, description="Groq requests per minute")
     groq_tpm: int = Field(default=8000, ge=1, description="Groq tokens per minute")
     groq_rpd: int = Field(default=100, ge=1, description="Groq requests per day")
     groq_tpd: int = Field(default=200000, ge=1, description="Groq tokens per day")
-
-    # ----- Email Configuration -----
-    smtp_host: str = Field(default="smtp.gmail.com", description="SMTP host")
-    smtp_port: int = Field(default=587, description="SMTP port")
-    smtp_username: Optional[str] = Field(default=None, description="SMTP username")
-    smtp_app_password: Optional[str] = Field(
-        default=None,
-        description="SMTP app password (NOT real password)"
-    )
-    from_email: Optional[str] = Field(default=None, description="From email address")
-    from_name: str = Field(default="Job Applicant", description="From name")
-
-    # Gmail API (OAuth alternative)
-    use_gmail_api: bool = Field(
-        default=False,
-        description="Use Gmail API instead of SMTP"
-    )
-    gmail_credentials_path: Path = Field(
-        default=Path("credentials/gmail_credentials.json"),
-        description="Gmail OAuth credentials path"
-    )
-    gmail_token_path: Path = Field(
-        default=Path("credentials/gmail_token.json"),
-        description="Gmail OAuth token path"
-    )
 
     # ----- Safety Settings -----
     dry_run: bool = Field(
@@ -139,6 +162,10 @@ class Settings(BaseSettings):
     auto_send: bool = Field(
         default=False,
         description="WARNING: Auto-send without human approval is risky!"
+    )
+    allow_live_send: bool = Field(
+        default=False,
+        description="Allow users to disable dry-run mode after Gmail is connected",
     )
     max_emails_per_day: int = Field(
         default=20,
@@ -160,7 +187,7 @@ class Settings(BaseSettings):
 
     # ----- Database Configuration -----
     database_url: str = Field(
-        default="sqlite+aiosqlite:///./applyer.db",
+        default="postgresql+asyncpg://applyer:change-me@localhost:5432/applyer",
         description="SQLAlchemy database URL"
     )
     langgraph_checkpoint_db: str = Field(
@@ -170,7 +197,7 @@ class Settings(BaseSettings):
 
     # ----- CORS Configuration -----
     cors_origins: list[str] = Field(
-        default=["http://localhost:3000", "http://localhost:8000"],
+        default=["http://localhost:3000", "http://localhost:8000", "http://10.10.28.37:3000/", "http://10.0.28.69:3000/"],
         description="Allowed CORS origins"
     )
 
@@ -256,6 +283,8 @@ class Settings(BaseSettings):
             raise ValueError("GOOGLE_API_KEY is required when LLM_PROVIDER=google")
         elif self.llm_provider == "groq" and not self.groq_api_key:
             raise ValueError("GROQ_API_KEY is required when LLM_PROVIDER=groq")
+        elif self.llm_provider == "nvidia" and not self.nvidia_api_key:
+            raise ValueError("NVIDIA_API_KEY is required when LLM_PROVIDER=nvidia")
 
     def validate_email_config(self) -> None:
         """
@@ -264,24 +293,18 @@ class Settings(BaseSettings):
         Raises:
             ValueError: If required email settings are missing.
         """
-        if not self.use_gmail_api:
-            # SMTP validation
-            if not self.smtp_username:
-                raise ValueError("SMTP_USERNAME is required when not using Gmail API")
-            if not self.smtp_app_password:
-                raise ValueError(
-                    "SMTP_APP_PASSWORD is required. "
-                    "Use a Google App Password, NOT your real Gmail password. "
-                    "See .env.example for instructions."
-                )
-            if not self.from_email:
-                raise ValueError("FROM_EMAIL is required")
-        else:
-            # Gmail API validation
-            if not self.gmail_credentials_path.exists():
-                raise ValueError(
-                    f"Gmail credentials file not found: {self.gmail_credentials_path}"
-                )
+        if self.dry_run:
+            return
+        if not self.google_client_id:
+            raise ValueError("GOOGLE_CLIENT_ID is required for live email sending")
+        if not self.google_client_secret:
+            raise ValueError("GOOGLE_CLIENT_SECRET is required for live email sending")
+        if not self.token_encryption_key:
+            raise ValueError("TOKEN_ENCRYPTION_KEY is required for live email sending")
+        try:
+            Fernet(self.token_encryption_key.encode())
+        except (ValueError, TypeError) as error:
+            raise ValueError("TOKEN_ENCRYPTION_KEY must be a valid Fernet key") from error
 
     @property
     def max_resume_size_bytes(self) -> int:

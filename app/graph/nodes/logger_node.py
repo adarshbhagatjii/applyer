@@ -14,6 +14,7 @@ from app.db.crud import (
 )
 from app.db.session import get_session_factory
 from app.graph.state import ApplicationState, get_final_email
+from app.schemas.email import EmailSendResult
 from app.utils.logging import graph_logger
 
 
@@ -52,7 +53,8 @@ async def logger_node(state: ApplicationState) -> ApplicationState:
                 db=db,
                 thread_id=state.get("thread_id", ""),
                 user_email=profile.email,
-                job_info=job_info
+                job_info=job_info,
+                user_id=state.get("user_id"),
             )
             
             # Update with email content
@@ -62,7 +64,8 @@ async def logger_node(state: ApplicationState) -> ApplicationState:
                 thread_id=state["thread_id"],
                 subject=final_email.subject,
                 body=final_email.body,
-                cover_letter=cover_letter.content if cover_letter else None
+                cover_letter=cover_letter.content if cover_letter else None,
+                user_id=state.get("user_id"),
             )
             
             # Update with evaluation
@@ -71,7 +74,8 @@ async def logger_node(state: ApplicationState) -> ApplicationState:
                     db=db,
                     thread_id=state["thread_id"],
                     evaluation=state["evaluation"],
-                    iteration_count=state.get("iteration_count", 0)
+                    iteration_count=state.get("iteration_count", 0),
+                    user_id=state.get("user_id"),
                 )
             
             # Update with approval status
@@ -80,7 +84,8 @@ async def logger_node(state: ApplicationState) -> ApplicationState:
                     db=db,
                     thread_id=state["thread_id"],
                     action=state["approval_status"],
-                    feedback=state.get("approval_feedback")
+                    feedback=state.get("approval_feedback"),
+                    user_id=state.get("user_id"),
                 )
             
             # Update with send result
@@ -88,14 +93,16 @@ async def logger_node(state: ApplicationState) -> ApplicationState:
                 await update_application_send_result(
                     db=db,
                     thread_id=state["thread_id"],
-                    send_result=state["send_result"]
+                    send_result=state["send_result"],
+                    user_id=state.get("user_id"),
                 )
             else:
                 # Mark as completed even if not sent
                 await update_application_status(
                     db=db,
                     thread_id=state["thread_id"],
-                    status="completed"
+                    status="completed",
+                    user_id=state.get("user_id"),
                 )
             
             await db.commit()
@@ -112,8 +119,18 @@ async def logger_node(state: ApplicationState) -> ApplicationState:
         state["errors"].append(f"Database logging error: {str(e)}")
         state["warnings"].append("Application may not be fully logged to database")
     
-    # Mark workflow as completed
-    state["current_stage"] = "completed"
+    send_result = state.get("send_result")
+    if isinstance(send_result, dict):
+        send_result = EmailSendResult.model_validate(send_result)
+        state["send_result"] = send_result
+    if send_result and not send_result.success:
+        state["current_stage"] = "failed"
+    elif send_result and send_result.dry_run:
+        state["current_stage"] = "dry_run_sent"
+    elif send_result:
+        state["current_stage"] = "sent"
+    else:
+        state["current_stage"] = "completed"
     state["workflow_completed_at"] = datetime.utcnow().isoformat()
     
     graph_logger.info("Workflow completed")

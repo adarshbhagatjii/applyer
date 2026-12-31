@@ -3,6 +3,7 @@ import { applyWithText } from '../api/applications'
 
 export function useApplyText() {
   return useMutation({
-    mutationFn: ({ text, userNotes }) => applyWithText(text, userNotes),
+    mutationFn: ({ text, userNotes, shareToExplore }) =>
+      applyWithText(text, userNotes, shareToExplore),
   })
 }

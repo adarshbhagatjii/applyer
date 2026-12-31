@@ -11,12 +11,14 @@ from langchain_core.messages import HumanMessage
 from langchain_core.prompts import ChatPromptTemplate
 
 from app.schemas.job_info import ExtractionResult, JobInfo, JobInfoFallback
+from app.services.user_settings import current_runtime_config
 from app.tools.email_validator import extract_emails_from_text
 from app.utils.llm_factory import get_llm
 from app.utils.logging import agent_logger
 from app.utils.prompts import escape_prompt_braces
 from app.utils.structured_output import invoke_structured_prompt, invoke_structured_messages
 from app.utils.llm_cache import extraction_cache
+from app.utils.rapid_ocr import extract_text as extract_text_with_rapid_ocr
 
 
 class ExtractorAgent:
@@ -60,8 +62,11 @@ class ExtractorAgent:
             Extraction result with JobInfo or fallback.
         """
         self.logger.info("Extracting job info from text", length=len(text))
-
-        cache_key = extraction_cache.key(text)
+        runtime = current_runtime_config()
+        cache_key = extraction_cache.key(
+            f"{text}|user={runtime.user_id}|provider={runtime.provider}|"
+            f"model={runtime.model_name}|temperature={runtime.temperature}"
+        )
         cached = extraction_cache.get(cache_key)
         if cached is not None:
             self.logger.info("Using cached job extraction")
@@ -77,8 +82,9 @@ class ExtractorAgent:
                 {"text": text},
                 JobInfo,
                 temperature=0.2,
-                max_tokens=1200,
+                max_tokens=3072 if runtime.free_llm else 4096,
                 agent_name="Extractor",
+                low_usage=runtime.free_llm,
             )
             
             # Set extraction method
@@ -158,10 +164,27 @@ class ExtractorAgent:
             format=image_format
         )
         
+        recognized_text = ""
+        runtime = current_runtime_config()
         try:
+            if runtime.rapid_ocr:
+                recognized_text = await extract_text_with_rapid_ocr(image_data)
+                self.logger.info(
+                    "RapidOCR completed",
+                    characters=len(recognized_text),
+                    lines=len(recognized_text.splitlines()),
+                )
+                result = await self.extract_from_text(recognized_text)
+                if result.job_info:
+                    result.job_info.extraction_method = "ocr"
+                return result
+
             # Encode image to base64
             import base64
             image_b64 = base64.b64encode(image_data).decode("utf-8")
+            mime_subtype = image_format.strip().lower()
+            if mime_subtype in {"jpg", "jpeg"}:
+                mime_subtype = "jpeg"
             
             # Create message with image
             message = HumanMessage(
@@ -173,7 +196,7 @@ class ExtractorAgent:
                     {
                         "type": "image_url",
                         "image_url": {
-                            "url": f"data:image/{image_format};base64,{image_b64}"
+                            "url": f"data:image/{mime_subtype};base64,{image_b64}"
                         }
                     }
                 ]
@@ -184,9 +207,10 @@ class ExtractorAgent:
                 [message],
                 JobInfo,
                 temperature=0.2,
-                max_tokens=1200,
+                max_tokens=3072 if runtime.free_llm else 1200,
                 agent_name="VisionExtractor",
                 model_type="vision",
+                low_usage=runtime.free_llm,
             )
             
             # Set extraction method
@@ -214,18 +238,19 @@ class ExtractorAgent:
             return ExtractionResult(success=True, job_info=job_info)
         
         except Exception as e:
-            self.logger.error(f"Image extraction failed: {e}", exc_info=True)
+            method = "RapidOCR" if runtime.rapid_ocr else "Vision"
+            self.logger.error(f"{method} image extraction failed: {e}", exc_info=True)
             
             return ExtractionResult(
                 success=False,
                 fallback=JobInfoFallback(
-                    raw_text="",
-                    extracted_emails=[],
+                    raw_text=recognized_text,
+                    extracted_emails=extract_emails_from_text(recognized_text),
                     partial_info=None,
-                    error_message=f"Vision extraction failed: {str(e)}",
+                    error_message=f"{method} extraction failed: {str(e)}",
                     needs_user_input=True
                 ),
-                errors=[f"Vision LLM extraction failed: {str(e)}"]
+                errors=[f"{method} extraction failed: {str(e)}"]
             )
     
     async def extract(

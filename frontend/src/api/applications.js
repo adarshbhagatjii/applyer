@@ -1,16 +1,18 @@
 import { apiClient } from './client'
 
-export async function applyWithText(text, userNotes) {
+export async function applyWithText(text, userNotes, shareToExplore = true) {
   const { data } = await apiClient.post('/apply/text', {
     text,
+    share_to_explore: shareToExplore,
     ...(userNotes ? { user_notes: userNotes } : {}),
   })
   return data
 }
 
-export async function applyWithImage(file, userNotes) {
+export async function applyWithImage(file, userNotes, shareToExplore = true) {
   const form = new FormData()
   form.append('file', file)
+  form.append('share_to_explore', String(shareToExplore))
   if (userNotes) form.append('user_notes', userNotes)
 
   const { data } = await apiClient.post('/apply/image', form, {

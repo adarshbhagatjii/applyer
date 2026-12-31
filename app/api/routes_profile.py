@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db import (
+    ProfileEmailConflictError,
     create_or_update_profile,
     get_active_profile,
     get_db,
@@ -18,6 +19,8 @@ from app.schemas.api_models import ProfileResponse, ResumeUploadResponse
 from app.schemas.profile import ProfileUpdate, UserProfile
 from app.tools.resume_parser import parse_resume, resume_parser
 from app.utils.logging import api_logger
+from app.auth import get_current_user
+from app.db.models import UserModel
 
 router = APIRouter(prefix="/profile", tags=["Profile"])
 
@@ -26,7 +29,8 @@ router = APIRouter(prefix="/profile", tags=["Profile"])
 async def upload_resume(
     file: UploadFile = File(...),
     email: Optional[str] = None,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    user: UserModel = Depends(get_current_user),
 ) -> ResumeUploadResponse:
     """
     Upload and parse resume PDF.
@@ -76,14 +80,15 @@ async def upload_resume(
         api_logger.info("Resume saved", path=str(file_path))
         
         # Parse resume
-        profile = parse_resume(file_path, default_email=email)
+        profile = parse_resume(file_path, default_email=email or user.email)
         
         # Save to database
         await create_or_update_profile(
             db=db,
             profile=profile,
             resume_path=str(file_path),
-            resume_filename=file.filename
+            resume_filename=file.filename,
+            user_id=user.id,
         )
         
         api_logger.info(
@@ -100,6 +105,9 @@ async def upload_resume(
             message="Resume uploaded and parsed successfully"
         )
     
+    except ProfileEmailConflictError as e:
+        file_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=409, detail=str(e)) from e
     except Exception as e:
         api_logger.error(f"Resume upload failed: {e}", exc_info=True)
         raise HTTPException(
@@ -109,7 +117,10 @@ async def upload_resume(
 
 
 @router.get("", response_model=ProfileResponse)
-async def get_profile(db: AsyncSession = Depends(get_db)) -> ProfileResponse:
+async def get_profile(
+    db: AsyncSession = Depends(get_db),
+    user: UserModel = Depends(get_current_user),
+) -> ProfileResponse:
     """
     Get active user profile.
     
@@ -123,7 +134,7 @@ async def get_profile(db: AsyncSession = Depends(get_db)) -> ProfileResponse:
     """
     api_logger.info("Getting active profile")
     
-    profile_model = await get_active_profile(db)
+    profile_model = await get_active_profile(db, user_id=user.id)
     
     if not profile_model:
         raise HTTPException(
@@ -143,7 +154,8 @@ async def get_profile(db: AsyncSession = Depends(get_db)) -> ProfileResponse:
 @router.put("", response_model=ProfileResponse)
 async def update_profile(
     updates: ProfileUpdate,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    user: UserModel = Depends(get_current_user),
 ) -> ProfileResponse:
     """
     Update user profile fields.
@@ -159,7 +171,7 @@ async def update_profile(
     """
     api_logger.info("Updating profile")
     
-    profile_model = await get_active_profile(db)
+    profile_model = await get_active_profile(db, user_id=user.id)
     
     if not profile_model:
         raise HTTPException(
@@ -182,7 +194,8 @@ async def update_profile(
             db=db,
             profile=profile,
             resume_path=profile_model.resume_file_path,
-            resume_filename=profile_model.resume_filename
+            resume_filename=profile_model.resume_filename,
+            user_id=user.id,
         )
         
         api_logger.info("Profile updated", fields=list(update_data.keys()))

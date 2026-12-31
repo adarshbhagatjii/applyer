@@ -1,54 +1,124 @@
-version: '3.8'
 
 services:
+
+  # ==========================================
+  # POSTGRESQL DATABASE
+  # ==========================================
+
+  db:
+    image: postgres:16-alpine
+    container_name: ai-job-applyer-db
+
+    ports:
+      - "127.0.0.1:5433:5432"
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-applyer}
+      POSTGRES_USER: ${POSTGRES_USER:-applyer}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-adarsh}
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+    restart: unless-stopped
+
+  # ==========================================
+  # FASTAPI APPLICATION
+  # ==========================================
+
   app:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
+
     container_name: ai-job-applyer
+
+    depends_on:
+      db:
+        condition: service_healthy
+
     ports:
       - "8000:8000"
+
     environment:
-      # LLM Configuration
-      - LLM_PROVIDER=${LLM_PROVIDER:-openai}
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
-      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
-      
-      # Email Configuration
-      - SMTP_HOST=${SMTP_HOST:-smtp.gmail.com}
-      - SMTP_PORT=${SMTP_PORT:-587}
-      - SMTP_USERNAME=${SMTP_USERNAME}
-      - SMTP_APP_PASSWORD=${SMTP_APP_PASSWORD}
-      - FROM_EMAIL=${FROM_EMAIL}
-      - FROM_NAME=${FROM_NAME}
-      
-      # Safety Settings
-      - DRY_RUN=${DRY_RUN:-true}
-      - AUTO_SEND=${AUTO_SEND:-false}
-      - MAX_EMAILS_PER_DAY=${MAX_EMAILS_PER_DAY:-20}
-      - MIN_EVALUATION_SCORE=${MIN_EVALUATION_SCORE:-8.0}
-      
-      # Application
-      - DEBUG=${DEBUG:-false}
-      - LOG_LEVEL=${LOG_LEVEL:-INFO}
-    
+
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://applyer:dev-adarsh@db:5432/applyer}
+
+      LLM_PROVIDER: ${LLM_PROVIDER:-groq}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      GROQ_VISION_MODEL: ${GROQ_VISION_MODEL:-}
+
+      FREE_LLM: ${FREE_LLM:-false}
+      RAPID_OCR_ENABLED: ${RAPID_OCR_ENABLED:-true}
+
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:3000/oauth/gmail}
+
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-}
+      LANGGRAPH_CHECKPOINT_DB: ${LANGGRAPH_CHECKPOINT_DB:-/app/checkpoints.db}
+
+      DRY_RUN: ${DRY_RUN:-true}
+      ALLOW_LIVE_SEND: ${ALLOW_LIVE_SEND:-false}
+      AUTO_SEND: ${AUTO_SEND:-false}
+      MAX_EMAILS_PER_DAY: ${MAX_EMAILS_PER_DAY:-20}
+      MIN_EVALUATION_SCORE: ${MIN_EVALUATION_SCORE:-8.0}
+      MAX_CORRECTION_ITERATIONS: ${MAX_CORRECTION_ITERATIONS:-2}
+
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ACCESS_TOKEN_MINUTES: ${JWT_ACCESS_TOKEN_MINUTES:-1440}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      RESUME_UPLOAD_DIR: ${RESUME_UPLOAD_DIR:-/app/data/resumes}
+      MAX_RESUME_SIZE_MB: ${MAX_RESUME_SIZE_MB:-5}
+
+      DEBUG: ${DEBUG:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
     volumes:
-      # Persist data
+
+      # Application data
       - ./data:/app/data
+
+      # Application logs
       - ./logs:/app/logs
-      - ./credentials:/app/credentials
-      # Persist databases
-      - ./applyer.db:/app/applyer.db
+
+      # LangGraph SQLite checkpoints
       - ./checkpoints.db:/app/checkpoints.db
-    
+
     restart: unless-stopped
-    
+
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 40s
 
+# ==========================================
+# NETWORK CONFIGURATION
+# ==========================================
+
 networks:
   default:
     name: ai-job-applyer-network
+
+# ==========================================
+# PERSISTENT VOLUMES
+# ==========================================
+
+volumes:
+  postgres_data:
+    name: ai-job-applyer-postgres-data

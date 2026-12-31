@@ -45,6 +45,9 @@ class ApplicationState(TypedDict, total=False):
     # ===== Extraction Stage =====
     extracted_job: Optional[JobInfo]
     """Extracted job information"""
+
+    skip_extraction: bool
+    """Whether an existing job record should bypass extraction"""
     
     extraction_warnings: list[str]
     """Non-critical extraction warnings"""
@@ -70,6 +73,15 @@ class ApplicationState(TypedDict, total=False):
     # ===== Generation Stage =====
     draft_email: Optional[EmailDraft]
     """Current email draft"""
+
+    needs_manual_review: bool
+    """Whether the draft must be manually reviewed before use"""
+
+    free_recommendation: Optional[str]
+    """Free-mode apply recommendation"""
+
+    free_cache_key: Optional[str]
+    """Durable free-mode cache key for resuming completed steps"""
     
     draft_cover_letter: Optional[CoverLetter]
     """Optional cover letter"""
@@ -139,6 +151,15 @@ class ApplicationState(TypedDict, total=False):
     # ===== Metadata =====
     thread_id: Optional[str]
     """LangGraph thread ID"""
+
+    user_id: Optional[int]
+    """Authenticated user ID"""
+
+    free_llm: bool
+    """Per-user workflow mode; contains no credentials."""
+
+    rapid_ocr: bool
+    """Whether per-user RapidOCR is enabled."""
     
     workflow_started_at: Optional[str]
     """ISO timestamp when workflow started"""
@@ -179,6 +200,7 @@ def create_initial_state(
         
         # Extraction
         extracted_job=None,
+        skip_extraction=False,
         extraction_warnings=[],
         
         # Validation
@@ -195,6 +217,9 @@ def create_initial_state(
         # Generation
         draft_email=None,
         draft_cover_letter=None,
+        needs_manual_review=False,
+        free_recommendation=None,
+        free_cache_key=None,
         
         # Correction
         corrected_email=None,
@@ -230,6 +255,9 @@ def create_initial_state(
         
         # Metadata
         thread_id=None,
+        user_id=None,
+        free_llm=False,
+        rapid_ocr=False,
         workflow_started_at=datetime.utcnow().isoformat(),
         workflow_completed_at=None,
     )

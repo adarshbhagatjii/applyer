@@ -67,12 +67,17 @@ class GroqRateLimiter:
             "elapsed_seconds": round(self.elapsed_seconds, 3),
         }
 
-    def update_from_headers(self, headers: Mapping[str, str] | None) -> None:
+    def update_from_headers(
+        self,
+        headers: Mapping[str, str] | None,
+        *,
+        include_retry_after: bool = True,
+    ) -> None:
         if not headers:
             return
 
         normalized = {str(key).lower(): str(value) for key, value in headers.items()}
-        if "retry-after" in normalized:
+        if include_retry_after and "retry-after" in normalized:
             self._retry_wait = max(
                 self._retry_wait,
                 parse_reset_seconds(normalized["retry-after"]),
@@ -89,7 +94,7 @@ class GroqRateLimiter:
             self._remaining_tokens = int(remaining_tokens)
 
         reset_tokens = normalized.get("x-ratelimit-reset-tokens")
-        if reset_tokens:
+        if include_retry_after and reset_tokens:
             self._retry_wait = max(self._retry_wait, parse_reset_seconds(reset_tokens))
 
     async def wait(self, estimated_input: int, estimated_output: int) -> None:

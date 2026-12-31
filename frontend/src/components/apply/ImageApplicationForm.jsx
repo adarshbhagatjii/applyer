@@ -10,6 +10,7 @@ export default function ImageApplicationForm({ onSubmit, isSubmitting }) {
   const [file, setFile] = useState(null)
   const [previewUrl, setPreviewUrl] = useState('')
   const [error, setError] = useState('')
+  const [shareToExplore, setShareToExplore] = useState(true)
 
   useEffect(() => {
     if (!file) {
@@ -106,11 +107,27 @@ export default function ImageApplicationForm({ onSubmit, isSubmitting }) {
           type="button"
           disabled={!file}
           isLoading={isSubmitting}
-          onClick={() => file && onSubmit({ file })}
+          onClick={() => file && onSubmit({ file, shareToExplore })}
         >
           Analyze screenshot
         </Button>
       </div>
+      <label className="mt-4 flex items-start gap-3 text-sm text-slate-600 dark:text-slate-300">
+        <input
+          type="checkbox"
+          checked={shareToExplore}
+          onChange={(event) => setShareToExplore(event.target.checked)}
+          className="mt-0.5 h-4 w-4 accent-ink-900"
+        />
+        <span>
+          <span className="font-semibold text-ink-900 dark:text-white">
+            Share this job in Explore
+          </span>
+          <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+            Only cleaned job details are shared. Your profile, notes, screenshot, and application stay private.
+          </span>
+        </span>
+      </label>
     </Card>
   )
 }

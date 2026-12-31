@@ -57,6 +57,10 @@ class ApplyTextRequest(BaseModel):
         default=None,
         description="Optional notes from user (custom instructions)"
     )
+    share_to_explore: bool = Field(
+        default=True,
+        description="Share extracted public job details in Explore"
+    )
 
 
 class ApplyImageRequest(BaseModel):
@@ -81,6 +85,10 @@ class ApplicationStartResponse(BaseModel):
         default_factory=list,
         description="Warnings or non-critical issues"
     )
+    needs_manual_review: bool = Field(
+        default=False,
+        description="Whether the draft must be manually reviewed before use",
+    )
     message: str = Field(default="", description="Status message")
 
 
@@ -90,7 +98,7 @@ class ApplicationStatusResponse(BaseModel):
     thread_id: str = Field(..., description="Thread ID")
     status: str = Field(
         ...,
-        description="Workflow status: 'extracting', 'validating', 'generating', 'correcting', 'evaluating', 'awaiting_approval', 'sending', 'completed', 'failed'"
+        description="Workflow status, including 'not_recommended' and 'awaiting_approval'",
     )
     
     # Data at current stage
@@ -118,6 +126,22 @@ class ApplicationStatusResponse(BaseModel):
         default=False,
         description="Whether draft is ready for approval"
     )
+    sender_email: Optional[EmailStr] = Field(
+        default=None,
+        description="Connected Gmail address used for live sending",
+    )
+    effective_dry_run: bool = Field(
+        default=True,
+        description="Whether this user's approval will produce a dry run",
+    )
+    live_send_allowed: bool = Field(
+        default=False,
+        description="Whether the server permits live sending",
+    )
+    needs_manual_review: bool = Field(
+        default=False,
+        description="Whether this draft must be manually reviewed before use",
+    )
     
     # Results
     send_result: Optional[EmailSendResult] = Field(
@@ -126,6 +150,7 @@ class ApplicationStatusResponse(BaseModel):
     )
     
     errors: list[str] = Field(default_factory=list, description="Errors encountered")
+    warnings: list[str] = Field(default_factory=list, description="Workflow warnings")
     
     created_at: Optional[datetime] = Field(
         default=None,

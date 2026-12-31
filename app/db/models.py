@@ -9,7 +9,9 @@ from typing import Optional
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
+    ForeignKey,
     Float,
     Integer,
     String,
@@ -25,6 +27,23 @@ class Base(DeclarativeBase):
     pass
 
 
+class UserModel(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+        nullable=False,
+    )
+
+
 class UserProfileModel(Base):
     """
     User profile storage.
@@ -35,6 +54,9 @@ class UserProfileModel(Base):
     __tablename__ = "user_profiles"
     
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     
     # Basic Info
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -77,6 +99,9 @@ class ApplicationModel(Base):
     __tablename__ = "applications"
     
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     
     # LangGraph Thread
     thread_id: Mapped[str] = mapped_column(
@@ -163,7 +188,8 @@ class ApplicationModel(Base):
             'company',
             'job_title',
             'hr_email',
-            name='uq_application_per_job'
+            'is_dry_run',
+            name='uq_application_per_job_and_send_mode'
         ),
     )
     
@@ -226,6 +252,38 @@ class EmailLogModel(Base):
         )
 
 
+class GmailAccountModel(Base):
+    __tablename__ = "gmail_accounts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    encrypted_refresh_token: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+        nullable=False,
+    )
+
+
+class OAuthStateModel(Base):
+    __tablename__ = "oauth_states"
+
+    state: Mapped[str] = mapped_column(String(128), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    code_verifier: Mapped[str] = mapped_column(String(128), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+
+
 class RateLimitModel(Base):
     """
     Rate limiting tracker.
@@ -260,3 +318,118 @@ class RateLimitModel(Base):
             f"<RateLimit(user='{self.user_email}', date='{self.date.date()}', "
             f"count={self.email_count})>"
         )
+
+
+class SharedJobModel(Base):
+    __tablename__ = "shared_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active', 'hidden', 'expired')",
+            name="ck_shared_job_status",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    posted_by_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, nullable=False, index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    company: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    location: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    work_mode: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    employment_type: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    experience: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    salary: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    skills: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    requirements: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    responsibilities: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    recipient_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    apply_link: Mapped[Optional[str]] = mapped_column(String(2048), nullable=True)
+    deadline: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), default="active", nullable=False, index=True
+    )
+
+
+class SharedJobReportModel(Base):
+    __tablename__ = "shared_job_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shared_job_id: Mapped[int] = mapped_column(
+        ForeignKey("shared_jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, nullable=False
+    )
+    __table_args__ = (
+        UniqueConstraint("shared_job_id", "user_id", name="uq_shared_job_report_user"),
+    )
+
+
+class SharedJobApplicationModel(Base):
+    __tablename__ = "shared_job_applications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shared_job_id: Mapped[int] = mapped_column(
+        ForeignKey("shared_jobs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    workflow_thread_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, nullable=False
+    )
+    __table_args__ = (
+        UniqueConstraint(
+            "shared_job_id", "user_id", name="uq_shared_job_application_user"
+        ),
+    )
+
+
+class UserSettingsModel(Base):
+    __tablename__ = "user_settings"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    dry_run: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    free_llm: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    rapid_ocr: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    llm_provider: Mapped[str] = mapped_column(String(20), default="groq", nullable=False)
+    model_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    vision_model_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    temperature: Mapped[float] = mapped_column(Float, default=0.2, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+
+class UserApiKeyModel(Base):
+    __tablename__ = "user_api_keys"
+    __table_args__ = (
+        UniqueConstraint("user_id", "provider", name="uq_user_api_key_provider"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    provider: Mapped[str] = mapped_column(String(20), nullable=False)
+    encrypted_key: Mapped[str] = mapped_column(Text, nullable=False)
+    key_last4: Mapped[str] = mapped_column(String(4), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )

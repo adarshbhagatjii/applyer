@@ -18,6 +18,7 @@ applyer/
 │   │   ├── __init__.py
 │   │   ├── routes_profile.py      # Profile/resume endpoints
 │   │   ├── routes_apply.py        # Application workflow endpoints
+│   │   ├── routes_explore.py      # Shared job board endpoints
 │   │   └── routes_health.py       # Health check
 │   │
 │   ├── schemas/                   # Pydantic models (Stage 2)
@@ -31,6 +32,7 @@ applyer/
 │   ├── db/                        # Database layer (Stage 2)
 │   │   ├── __init__.py
 │   │   ├── models.py             # SQLAlchemy models
+│   │   ├── shared_jobs.py        # Safe shared-job persistence
 │   │   ├── session.py            # DB session management
 │   │   └── crud.py               # CRUD operations
 │   │
@@ -80,6 +82,7 @@ applyer/
 │       └── logging.py            # Logging configuration (Stage 2)
 │
 ├── tests/                         # Test suite (Stage 7)
+│   ├── test_explore.py            # Shared job persistence tests
 │   ├── __init__.py
 │   ├── test_extractor.py
 │   ├── test_validator.py
@@ -94,8 +97,8 @@ applyer/
 │   ├── gmail_credentials.json
 │   └── gmail_token.json
 │
-├── applyer.db                     # SQLite database (gitignored)
-└── checkpoints.db                 # LangGraph checkpoints (gitignored)
+├── PostgreSQL volume              # Application database (Docker Compose)
+└── checkpoints.db                 # LangGraph SQLite checkpoints (gitignored)
 ```
 
 ## Build Stages
@@ -156,6 +159,6 @@ applyer/
 3. **Provider Flexibility**: LLM factory supports OpenAI, Anthropic, Google
 4. **Safety First**: DRY_RUN and human approval by default
 5. **LangGraph StateGraph**: Fully typed state with checkpointing
-6. **Async Everything**: FastAPI async endpoints, aiosmtplib, aiosqlite
+6. **Async Everything**: FastAPI async endpoints, asyncpg, and aiosqlite for SQLite-backed workflow data
 7. **Structured Outputs**: LLM responses are parsed into Pydantic models
 8. **Error Handling**: Graceful degradation and clear error states
