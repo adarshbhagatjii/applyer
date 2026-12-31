@@ -8,6 +8,9 @@ export default defineConfig({
     globals: true,
     setupFiles: './src/test/setup.js',
     css: true,
+    env: {
+      VITE_API_BASE_URL: 'http://localhost:8000',
+    },
   },
   server: {
     host: '0.0.0.0',

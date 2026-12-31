@@ -19,7 +19,7 @@ export async function deleteApiKey(provider) {
   await apiClient.delete(`/settings/api-key/${encodeURIComponent(provider)}`)
 }
 
-export async function testLlm() {
-  const { data } = await apiClient.post('/settings/test-llm')
+export async function testLlm(payload) {
+  const { data } = await apiClient.post('/settings/test-llm', payload)
   return data
 }

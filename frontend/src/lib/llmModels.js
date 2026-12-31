@@ -1,4 +1,4 @@
-export const LLM_PROVIDERS = ['groq', 'openai', 'anthropic', 'google']
+export const LLM_PROVIDERS = ['groq', 'openai', 'anthropic', 'google', 'nvidia']
 
 export const PROVIDER_MODELS = {
   groq: {
@@ -67,6 +67,56 @@ export const PROVIDER_MODELS = {
       { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon (gemini-4-carbon)' },
       { value: 'gemini-helium', label: 'Gemini Helium (gemini-helium)' },
       { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (gemini-3.5-flash-lite)' },
+    ],
+  },
+  nvidia: {
+    text: [
+      {
+        value: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+        label: 'Nemotron 3 Nano Omni 30B Reasoning (nvidia/nemotron-3-nano-omni-30b-a3b-reasoning)',
+      },
+      {
+        value: 'nvidia/nemotron-3.5-bolt-e4b',
+        label: 'Nemotron 3.5 Bolt E4B (nvidia/nemotron-3.5-bolt-e4b)',
+      },
+      {
+        value: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+        label: 'Nemotron 3.5 Lightning 30B (nvidia/nemotron-3.5-lightning-30b-a3b)',
+      },
+      {
+        value: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        label: 'Nemotron 3.5 Super VL 120B (nvidia/nemotron-3.5-super-vl-120b-a12b)',
+      },
+      {
+        value: 'nvidia/nemotron-3-ultra-550b-a55b',
+        label: 'Nemotron 3 Ultra 550B (nvidia/nemotron-3-ultra-550b-a55b)',
+      },
+      {
+        value: 'nvidia/nemotron-3-super-120b-a12b',
+        label: 'Nemotron 3 Super 120B (nvidia/nemotron-3-super-120b-a12b)',
+      },
+      {
+        value: 'nvidia/nemotron-3-nano-30b-a3b',
+        label: 'Nemotron 3 Nano 30B (nvidia/nemotron-3-nano-30b-a3b)',
+      },
+    ],
+    vision: [
+      {
+        value: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        label: 'Nemotron 3.5 Super VL 120B (nvidia/nemotron-3.5-super-vl-120b-a12b)',
+      },
+      {
+        value: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+        label: 'Nemotron 3 Nano Omni 30B Reasoning (nvidia/nemotron-3-nano-omni-30b-a3b-reasoning)',
+      },
+      {
+        value: 'nvidia/nemotron-nano-12b-v2-vl',
+        label: 'Nemotron Nano 12B v2 VL (nvidia/nemotron-nano-12b-v2-vl)',
+      },
+      {
+        value: 'nvidia/llama-3.1-nemotron-nano-vl-8b-v1',
+        label: 'Llama 3.1 Nemotron Nano VL 8B (nvidia/llama-3.1-nemotron-nano-vl-8b-v1)',
+      },
     ],
   },
 }

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db.models import UserApiKeyModel, UserSettingsModel
 
-Provider = Literal["groq", "openai", "anthropic", "google"]
+Provider = Literal["groq", "openai", "anthropic", "google", "nvidia"]
 
 
 @dataclass(frozen=True)
@@ -53,12 +53,14 @@ def current_runtime_config() -> UserRuntimeConfig:
             "anthropic": settings.anthropic_model,
             "google": settings.google_model,
             "groq": settings.groq_model,
+            "nvidia": settings.nvidia_model,
         }.get(settings.llm_provider),
         vision_model_name={
             "openai": settings.openai_vision_model,
             "anthropic": settings.anthropic_vision_model,
             "google": settings.google_vision_model,
             "groq": settings.groq_vision_model,
+            "nvidia": settings.nvidia_vision_model,
         }.get(settings.llm_provider),
         temperature=0.2,
         free_llm=settings.free_llm,
@@ -129,29 +131,46 @@ async def get_user_runtime_config(
     request_api_key: str | None = None,
     *,
     load_api_key: bool = True,
+    provider_override: str | None = None,
+    model_name_override: str | None = None,
+    temperature_override: float | None = None,
 ) -> UserRuntimeConfig:
     row = await get_or_create_user_settings(db, user_id)
-    model_name = row.model_name or provider_default_model(row.llm_provider)
+    provider = provider_override or row.llm_provider
+    if provider_override is not None and provider_override != row.llm_provider:
+        model_name = (
+            (model_name_override or "").strip()
+            or provider_default_model(provider)
+        )
+    elif model_name_override is not None:
+        model_name = model_name_override.strip() or provider_default_model(provider)
+    else:
+        model_name = row.model_name or provider_default_model(provider)
+    temperature = (
+        temperature_override if temperature_override is not None else row.temperature
+    )
     api_key = request_api_key.strip() if request_api_key and request_api_key.strip() else None
     if api_key is None and load_api_key:
         saved = await db.scalar(
             select(UserApiKeyModel).where(
                 UserApiKeyModel.user_id == user_id,
-                UserApiKeyModel.provider == row.llm_provider,
+                UserApiKeyModel.provider == provider,
             )
         )
         if saved is not None:
             api_key = decrypt_api_key(saved.encrypted_key)
-    if api_key is None and load_api_key and row.llm_provider == "groq":
+    if api_key is None and load_api_key and provider == "groq":
         api_key = settings.groq_api_key
     return UserRuntimeConfig(
         user_id=user_id,
-        provider=row.llm_provider,
+        provider=provider,
         api_key=api_key,
         model_name=model_name,
         vision_model_name=row.vision_model_name
-        or provider_default_vision_model(row.llm_provider),
-        temperature=row.temperature,
+        or provider_default_vision_model(provider)
+        if provider == row.llm_provider
+        else provider_default_vision_model(provider),
+        temperature=temperature,
         free_llm=row.free_llm,
         rapid_ocr=row.rapid_ocr,
         dry_run=row.dry_run,

@@ -1,7 +1,7 @@
 """
 LLM factory for provider-agnostic model instantiation.
 
-Supports OpenAI, Anthropic, Google, and Groq with configurable switching.
+Supports OpenAI, Anthropic, Google, Groq, and NVIDIA with configurable switching.
 """
 
 from typing import Literal
@@ -10,6 +10,7 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
+from langchain_nvidia_ai_endpoints import ChatNVIDIA
 from langchain_openai import ChatOpenAI
 
 from app.config import settings
@@ -27,7 +28,7 @@ def get_llm(
     Get LLM instance based on configured provider.
     
     This factory function allows easy switching between OpenAI, Anthropic,
-    Google, and Groq providers via environment configuration.
+    Google, Groq, and NVIDIA providers via environment configuration.
     
     Args:
         model_type: Whether to use text or vision model.
@@ -94,10 +95,24 @@ def get_llm(
             max_tokens=max_tokens,
             reasoning_effort=reasoning_effort,
         )
+    elif provider == "nvidia":
+        nvidia_kwargs: dict = {
+            "model": model_name,
+            "api_key": api_key,
+            "temperature": configured_temperature,
+            "timeout": max(settings.llm_timeout_seconds, 180),
+            "disable_streaming": not streaming,
+        }
+        if max_tokens is not None:
+            # Reasoning models count thinking tokens inside max_completion_tokens.
+            nvidia_kwargs["max_completion_tokens"] = (
+                max(max_tokens, 8192) if max_tokens >= 256 else max_tokens
+            )
+        return ChatNVIDIA(**nvidia_kwargs)
     else:
         raise ValueError(
             f"Unknown LLM provider: {provider}. "
-            f"Must be 'openai', 'anthropic', 'google', or 'groq'."
+            f"Must be 'openai', 'anthropic', 'google', 'groq', or 'nvidia'."
         )
 
 

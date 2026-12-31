@@ -222,3 +222,108 @@ def test_runtime_context_isolated_between_concurrent_requests():
         (1, "openai", "model-a", "openai-temporary-key"),
         (2, "anthropic", "model-b", "anthropic-temporary-key"),
     ]
+
+
+def test_nvidia_provider_settings_and_llm_factory(tmp_path, monkeypatch):
+    from app.utils import llm_factory
+
+    client, _, _, _, engine, _ = _client_for_users(tmp_path, monkeypatch)
+    captured = {}
+
+    class FakeChatNVIDIA:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+        async def ainvoke(self, _prompt):
+            return "OK"
+
+    monkeypatch.setattr(llm_factory, "ChatNVIDIA", FakeChatNVIDIA)
+    monkeypatch.setattr(routes_settings, "get_llm", llm_factory.get_llm)
+    try:
+        with client:
+            updated = client.put(
+                "/settings",
+                json={
+                    "dry_run": True,
+                    "free_llm": False,
+                    "rapid_ocr": False,
+                    "llm_provider": "nvidia",
+                    "model_name": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+                    "vision_model_name": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+                    "temperature": 0.3,
+                },
+            )
+            assert updated.status_code == 200
+            assert updated.json()["llm_provider"] == "nvidia"
+            assert (
+                updated.json()["model_name"]
+                == "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+            )
+
+            test_res = client.post(
+                "/settings/test-llm",
+                headers={"X-LLM-API-Key": "nvapi-temporary-test-key"},
+            )
+            assert test_res.status_code == 200
+            assert captured["model"] == "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+            assert captured["api_key"] == "nvapi-temporary-test-key"
+            assert captured["temperature"] == 0.3
+            assert captured["max_completion_tokens"] == 64
+            assert captured["timeout"] >= 180
+            assert captured["disable_streaming"] is True
+
+            with use_runtime_config(
+                UserRuntimeConfig(
+                    user_id=1,
+                    provider="nvidia",
+                    api_key="nvapi-temporary-test-key",
+                    model_name="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+                    vision_model_name=None,
+                    temperature=0.3,
+                    free_llm=False,
+                    rapid_ocr=False,
+                    dry_run=True,
+                )
+            ):
+                llm_factory.get_llm("text", max_tokens=4000)
+            assert captured["max_completion_tokens"] == 8192
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_test_llm_uses_unsaved_provider_override_without_persisting(
+    tmp_path, monkeypatch
+):
+    from app.utils import llm_factory
+
+    client, _, _, _, engine, _ = _client_for_users(tmp_path, monkeypatch)
+    captured = {}
+
+    class FakeChatNVIDIA:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+        async def ainvoke(self, _prompt):
+            return "OK"
+
+    monkeypatch.setattr(llm_factory, "ChatNVIDIA", FakeChatNVIDIA)
+    monkeypatch.setattr(routes_settings, "get_llm", llm_factory.get_llm)
+    try:
+        with client:
+            assert client.get("/settings").json()["llm_provider"] == "groq"
+
+            test_res = client.post(
+                "/settings/test-llm",
+                json={
+                    "llm_provider": "nvidia",
+                    "model_name": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+                    "temperature": 0.3,
+                },
+                headers={"X-LLM-API-Key": "nvapi-unsaved-key"},
+            )
+            assert test_res.status_code == 200
+            assert captured["model"] == "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+            assert captured["api_key"] == "nvapi-unsaved-key"
+            assert client.get("/settings").json()["llm_provider"] == "groq"
+    finally:
+        asyncio.run(engine.dispose())

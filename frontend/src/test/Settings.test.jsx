@@ -36,9 +36,11 @@ describe('Settings page', () => {
     }
     vi.stubGlobal('localStorage', storage)
     let receivedHeader = null
+    let receivedBody = null
     server.use(
-      http.post('http://localhost:8000/settings/test-llm', ({ request }) => {
+      http.post('http://localhost:8000/settings/test-llm', async ({ request }) => {
         receivedHeader = request.headers.get('X-LLM-API-Key')
+        receivedBody = await request.json()
         return HttpResponse.json({ valid: true, message: 'LLM connection successful.' })
       }),
     )
@@ -49,6 +51,7 @@ describe('Settings page', () => {
       name: 'Save API key encrypted on this server',
     })
     expect(saveCheckbox).not.toBeChecked()
+    await user.selectOptions(screen.getByLabelText('Provider'), 'nvidia')
     const apiKey = 'unsaved-example-key'
     await user.type(screen.getByLabelText('Provider API key'), apiKey)
     expect(getSessionApiKey()).toBe(apiKey)
@@ -56,6 +59,11 @@ describe('Settings page', () => {
 
     await user.click(screen.getByRole('button', { name: 'Test connection' }))
     await waitFor(() => expect(receivedHeader).toBe(apiKey))
+    expect(receivedBody).toEqual({
+      llm_provider: 'nvidia',
+      model_name: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+      temperature: 0.2,
+    })
   })
 
   it('shows provider-specific model dropdowns and updates options on provider change', async () => {
@@ -81,6 +89,14 @@ describe('Settings page', () => {
 
     await user.selectOptions(providerSelect, 'google')
     expect(screen.getByLabelText('Model name')).toHaveValue('gemini-4-hydrogen')
+
+    await user.selectOptions(providerSelect, 'nvidia')
+    expect(screen.getByLabelText('Model name')).toHaveValue(
+      'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+    )
+    expect(screen.getByLabelText('Vision model name')).toHaveValue(
+      'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    )
   })
 
   it('supports entering a custom model ID from the dropdown', async () => {

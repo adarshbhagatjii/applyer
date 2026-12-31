@@ -2,7 +2,7 @@
 
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,8 +20,9 @@ from app.services.user_settings import (
     use_runtime_config,
 )
 from app.utils.llm_factory import get_llm
+from app.utils.logging import api_logger
 
-Provider = Literal["groq", "openai", "anthropic", "google"]
+Provider = Literal["groq", "openai", "anthropic", "google", "nvidia"]
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
 
@@ -38,6 +39,12 @@ class UserSettingsUpdate(BaseModel):
 
 class ApiKeyRequest(BaseModel):
     api_key: str = Field(min_length=1, max_length=4096)
+
+
+class TestLlmRequest(BaseModel):
+    llm_provider: Optional[Provider] = None
+    model_name: Optional[str] = Field(default=None, max_length=255)
+    temperature: Optional[float] = Field(default=None, ge=0, le=2)
 
 
 def _validate_provider_temperature(provider: str, temperature: float) -> None:
@@ -157,22 +164,48 @@ async def delete_api_key(
 
 @router.post("/test-llm")
 async def test_llm(
+    payload: Optional[TestLlmRequest] = Body(default=None),
     db: AsyncSession = Depends(get_db),
     user: UserModel = Depends(get_current_user),
     request_api_key: Optional[str] = Header(default=None, alias="X-LLM-API-Key"),
 ) -> dict[str, str | bool]:
+    runtime = None
     try:
-        runtime = await get_user_runtime_config(db, user.id, request_api_key)
+        runtime = await get_user_runtime_config(
+            db,
+            user.id,
+            request_api_key,
+            provider_override=payload.llm_provider if payload else None,
+            model_name_override=payload.model_name if payload else None,
+            temperature_override=payload.temperature if payload else None,
+        )
         _validate_provider_temperature(runtime.provider, runtime.temperature)
         if runtime.provider != "groq" and not runtime.model_name:
-            raise ValueError("A model name is required for this provider.")
+            raise ValueError(f"A model name is required for {runtime.provider}.")
         if not runtime.api_key:
-            raise ValueError("An API key is required for this provider.")
+            raise ValueError(f"An API key is required for {runtime.provider}.")
         with use_runtime_config(runtime):
-            await get_llm("text", max_tokens=8).ainvoke("Reply with OK.")
-    except Exception:
+            test_max_tokens = 64 if runtime.provider == "nvidia" else 8
+            await get_llm("text", max_tokens=test_max_tokens).ainvoke("Reply with OK.")
+    except HTTPException:
+        raise
+    except ValueError as error:
+        api_logger.warning(
+            "LLM connection test validation failed",
+            provider=runtime.provider if runtime else None,
+            model=runtime.model_name if runtime else None,
+            error=str(error),
+        )
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    except Exception as error:
+        api_logger.warning(
+            "LLM connection test failed",
+            provider=runtime.provider if runtime else None,
+            model=runtime.model_name if runtime else None,
+            error_type=type(error).__name__,
+        )
         raise HTTPException(
             status_code=400,
             detail="Connection failed. Check the provider, API key, model name, and network.",
-        )
+        ) from None
     return {"valid": True, "message": "LLM connection successful."}

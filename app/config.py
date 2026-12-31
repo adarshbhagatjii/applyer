@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     log_level: str = Field(default="INFO", description="Logging level")
 
     # ----- LLM Provider Configuration -----
-    llm_provider: Literal["openai", "anthropic", "google", "groq"] = Field(
+    llm_provider: Literal["openai", "anthropic", "google", "groq", "nvidia"] = Field(
         default="groq",
         description="LLM provider to use"
     )
@@ -120,6 +120,26 @@ class Settings(BaseSettings):
         le=2.0,
         description="Groq temperature"
     )
+
+    # NVIDIA
+    nvidia_api_key: Optional[str] = Field(
+        default=None,
+        description="NVIDIA API key"
+    )
+    nvidia_model: str = Field(
+        default="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+        description="NVIDIA text model"
+    )
+    nvidia_vision_model: str = Field(
+        default="nvidia/nemotron-3.5-super-vl-120b-a12b",
+        description="NVIDIA vision model"
+    )
+    nvidia_temperature: float = Field(
+        default=0.3,
+        ge=0.0,
+        le=2.0,
+        description="NVIDIA temperature"
+    )
     jwt_secret: str = Field(
         default="change-this-development-secret",
         description="JWT signing secret",
@@ -177,7 +197,7 @@ class Settings(BaseSettings):
 
     # ----- CORS Configuration -----
     cors_origins: list[str] = Field(
-        default=["http://localhost:3000", "http://localhost:8000"],
+        default=["http://localhost:3000", "http://localhost:8000", "http://10.10.28.37:3000/", "http://10.0.28.69:3000/"],
         description="Allowed CORS origins"
     )
 
@@ -263,6 +283,8 @@ class Settings(BaseSettings):
             raise ValueError("GOOGLE_API_KEY is required when LLM_PROVIDER=google")
         elif self.llm_provider == "groq" and not self.groq_api_key:
             raise ValueError("GROQ_API_KEY is required when LLM_PROVIDER=groq")
+        elif self.llm_provider == "nvidia" and not self.nvidia_api_key:
+            raise ValueError("NVIDIA_API_KEY is required when LLM_PROVIDER=nvidia")
 
     def validate_email_config(self) -> None:
         """

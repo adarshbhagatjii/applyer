@@ -5,7 +5,7 @@ import re
 import asyncio
 from typing import Any, Mapping, Sequence
 
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import BaseMessage, HumanMessage
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel
 
@@ -114,7 +114,7 @@ def _extract_failed_generation(error: Exception) -> dict[str, Any] | None:
 
 
 def _parse_json_object(text: str) -> dict[str, Any] | None:
-    value = (text or "").strip()
+    value = re.sub(r"<think>.*?</think>", "", text or "", flags=re.IGNORECASE | re.DOTALL).strip()
     value = re.sub(r"^```(?:json)?\s*", "", value, flags=re.IGNORECASE)
     value = re.sub(r"\s*```$", "", value)
 
@@ -216,6 +216,30 @@ async def invoke_structured_prompt(
     )
 
 
+def _safe_error_summary(error: Exception, api_key: str | None) -> str:
+    text = str(error).strip()
+    if api_key:
+        text = text.replace(api_key, "[REDACTED]")
+    return text[:400]
+
+
+def _should_retry_without_response_format(error: Exception, status: Any) -> bool:
+    if status in {400, 422}:
+        return True
+    text = _error_text(error).lower()
+    return any(
+        token in text
+        for token in (
+            "response_format",
+            "json_schema",
+            "additionalproperties",
+            "guided_json",
+            "not supported",
+            "unsupported",
+        )
+    )
+
+
 async def invoke_structured_messages(
     messages: Sequence[BaseMessage],
     schema: type[BaseModel],
@@ -249,10 +273,25 @@ async def invoke_structured_messages(
         },
     }
 
+    runtime = current_runtime_config()
+    use_response_format = True
+    fallback_messages = list(messages) + [
+        HumanMessage(
+            content=(
+                "Respond ONLY with a single valid JSON object matching this schema "
+                "(no markdown fences, no commentary):\n"
+                + json.dumps(json_schema)
+            )
+        )
+    ]
+
     for attempt in range(2):
         try:
             record_llm_attempt()
-            response = await llm.bind(response_format=response_format).ainvoke(list(messages))
+            if use_response_format:
+                response = await llm.bind(response_format=response_format).ainvoke(list(messages))
+            else:
+                response = await llm.ainvoke(fallback_messages)
             groq_limiter.update_from_headers(
                 getattr(response, "response_metadata", {}).get("headers")
             )
@@ -274,6 +313,17 @@ async def invoke_structured_messages(
             content = str(response.content).strip()
             parsed = _parse_json_object(content)
             if parsed is None:
+                finish_reason = getattr(response, "response_metadata", {}).get("finish_reason")
+                agent_logger.warning(
+                    "Structured LLM returned invalid JSON",
+                    agent=agent_name,
+                    provider=runtime.provider,
+                    model=runtime.model_name,
+                    finish_reason=finish_reason,
+                    output_tokens=output_tokens,
+                    content_length=len(content),
+                    content_preview=content[:300],
+                )
                 raise LLMAgentError(f"{agent_name} returned invalid JSON")
             return schema.model_validate(parsed)
         except LLMAgentError:
@@ -314,6 +364,23 @@ async def invoke_structured_messages(
                         f"{agent_name} failed structured output validation: {validation_error}"
                     ) from error
 
+            if (
+                use_response_format
+                and attempt == 0
+                and runtime.provider == "nvidia"
+                and _should_retry_without_response_format(error, status)
+            ):
+                use_response_format = False
+                agent_logger.warning(
+                    "Retrying NVIDIA call without response_format",
+                    agent=agent_name,
+                    provider=runtime.provider,
+                    model=runtime.model_name,
+                    status=status,
+                    error_type=type(error).__name__,
+                )
+                continue
+
             status = getattr(error, "status_code", None)
             if status == 429 and attempt == 0:
                 groq_limiter.mark_retry()
@@ -327,6 +394,15 @@ async def invoke_structured_messages(
                 continue
 
             groq_limiter.finish_call(started_at, estimated_input, estimated_output)
+            agent_logger.warning(
+                "Structured LLM call failed",
+                agent=agent_name,
+                provider=runtime.provider,
+                model=runtime.model_name,
+                status=status,
+                error_type=type(error).__name__,
+                error=_safe_error_summary(error, runtime.api_key),
+            )
             raise LLMAgentError(
                 f"{agent_name} LLM call failed; verify provider settings and retry."
             ) from None

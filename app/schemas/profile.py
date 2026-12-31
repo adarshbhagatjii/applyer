@@ -7,7 +7,7 @@ Represents the user's parsed resume and profile information.
 from datetime import date
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr, Field, HttpUrl
+from pydantic import BaseModel, EmailStr, Field, HttpUrl, field_serializer
 
 
 class Education(BaseModel):
@@ -67,6 +67,10 @@ class Project(BaseModel):
     start_date: Optional[date] = Field(default=None, description="Start date")
     end_date: Optional[date] = Field(default=None, description="End date")
 
+    @field_serializer("url")
+    def serialize_url(self, value: Optional[HttpUrl]) -> Optional[str]:
+        return str(value) if value is not None else None
+
 
 class Certification(BaseModel):
     """Professional certification or license."""
@@ -80,6 +84,10 @@ class Certification(BaseModel):
         default=None,
         description="Verification URL"
     )
+
+    @field_serializer("credential_url")
+    def serialize_credential_url(self, value: Optional[HttpUrl]) -> Optional[str]:
+        return str(value) if value is not None else None
 
 
 class UserProfile(BaseModel):
@@ -106,6 +114,14 @@ class UserProfile(BaseModel):
         default_factory=list,
         description="Other relevant URLs"
     )
+
+    @field_serializer("linkedin_url", "github_url", "portfolio_url")
+    def serialize_optional_url(self, value: Optional[HttpUrl]) -> Optional[str]:
+        return str(value) if value is not None else None
+
+    @field_serializer("other_urls")
+    def serialize_other_urls(self, value: list[HttpUrl]) -> list[str]:
+        return [str(url) for url in value]
     
     # Professional Summary
     summary: Optional[str] = Field(

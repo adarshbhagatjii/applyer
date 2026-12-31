@@ -226,7 +226,11 @@ export default function Settings() {
 
   const testConnection = async () => {
     try {
-      const result = await test.mutateAsync()
+      const result = await test.mutateAsync({
+        llm_provider: draft.llm_provider,
+        model_name: draft.model_name.trim() || null,
+        temperature: Number(draft.temperature),
+      })
       notifySuccess(result.message)
     } catch (error) {
       notifyError(getApiErrorMessage(error))
